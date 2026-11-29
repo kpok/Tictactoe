@@ -1,14 +1,45 @@
-# Threefold → Google Play Internal Testing: krok po kroku
+# Threefold · jednorazowa konfiguracja testów mobilnych
 
-Instrukcja dla **publicznego** repozytorium `kpok/Tictactoe`. Sprawdzono 2026-10-27 względem aktualnego workflow [google-play-internal.yml](../.github/workflows/google-play-internal.yml). Nazwy ekranów Console mogą zmieniać się lub występować po polsku.
+Przejdź przez trzy etapy w tej kolejności. Sekcje o pierwszym wydaniu pokażą Ci też, jak pobrać paczkę i zainstalować grę na urządzeniu.
 
-Cel: instalacja gry przez Google Play przez wybranych testerów, **bez wydania produkcyjnego**. Nie jest to Internal app sharing ani test zamknięty. Internal Testing nie zastępuje odrębnych wymagań dostępu do produkcji dla danego konta.
+1. [Render Free](#1-render-free) — wspólny serwer gry online dla Androida i iPhone’a.
+2. [Android i Google Play Internal Testing](#2-android-i-google-play-internal-testing) — konto, upload key, sekrety, podpisany AAB i instalacja z Google Play.
+3. [iPhone i TestFlight](#3-iphone-i-testflight) — konto Apple, App Store Connect, podpis w Xcode i instalacja przez TestFlight.
 
-Najprostsza droga: **A–F: pierwsza paczka ręcznie**, potem opcjonalnie **G: kolejne wydania z GitHub Actions**. Ta instrukcja niczego sama nie uruchamia, nie tworzy kluczy i nie publikuje.
+## Mapa ustawień GitHuba
 
-**Pierwszy test z grą online:** wykonaj A–C, potem [konfigurację Render Free](#render-free-dla-gry-online), następnie D–F. Dla iPhone’a użyj [instrukcji TestFlight](APPLE_TESTFLIGHT.md).
+| Nazwa | Gdzie dodać | Kiedy potrzebna |
+|---|---|---|
+| `RENDER_API_KEY` | Secret środowiska `render-internal` | Wdrożenie serwera z Actions |
+| `RENDER_SERVICE_ID` | Variable środowiska `render-internal` | Identyfikacja usługi przy wdrożeniu |
+| `THREEFOLD_API_URL` | Repository variable w Actions | Publiczny adres HTTPS serwera do gry online |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Secrets środowiska `google-play-internal` | Podpisanie AAB |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Secret środowiska `google-play-internal` | Automatyczny upload AAB przy `publish=true` |
+| `ADMOB_APP_ID`, `ADS_PRIVACY_URL` | Repository variables w Actions | Sprawdzenie własnej konfiguracji reklam testowych i zgody UMP |
 
-## 0. Co może być publiczne, a czego nie udostępniać
+Pierwszy upload iOS wykonujesz w Xcode, więc na tym etapie **nie dodajesz sekretów Apple do GitHuba**.
+
+## 1. Render Free
+
+1. Zaloguj się na [Render Dashboard](https://dashboard.render.com/). Wybierz **New → Blueprint**, połącz konto GitHub, wybierz `kpok/Tictactoe` i gałąź `main`. Render odczyta `render.yaml`. Przed zatwierdzeniem sprawdź, czy widzisz jedną usługę Web Service `threefold` na planie **Free**, w regionie Frankfurt, z wyłączonym Auto-Deploy. Zatwierdzenie tworzy usługę i uruchamia pierwszy deploy. [Dokumentacja Blueprint](https://render.com/docs/infrastructure-as-code).
+2. Gdy usługa będzie **Live**, skopiuj jej adres HTTPS z nagłówka panelu, np. `https://twoja-usluga.onrender.com`. Otwórz ten adres oraz `/health`, gdzie odpowiedź powinna zawierać `{"ok":true}`. W panelu usługi skopiuj też **Service ID** zaczynające się od `srv-`. Zobaczysz je również w adresie dashboardu tej usługi.
+3. W Render **Account Settings → API Keys** wybierz **Create API key** i nadaj kluczowi nazwę, np. `threefold-github-actions`. W GitHub użyj dokładnych nazw z tabeli. [Dokumentacja kluczy Render](https://render.com/docs/api-keys).
+
+| Nazwa | Miejsce w GitHub | Wartość |
+|---|---|---|
+| `RENDER_API_KEY` | **Settings → Environments → render-internal → Environment secrets** | Klucz API Rendera |
+| `RENDER_SERVICE_ID` | **render-internal → Environment variables** | Identyfikator `srv-…` |
+| `THREEFOLD_API_URL` | **Settings → Secrets and variables → Actions → Variables → Repository variables** | Publiczny adres HTTPS, bez `/health` ani innej ścieżki |
+
+W środowisku `render-internal` ustaw **Deployment branches and tags → Selected branches and tags** i dodaj gałąź `main`. Dane podpisu Androida i opcjonalny `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` nadal dodajesz do `google-play-internal` według B–C i G. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
+
+**Punkt kontrolny.** Otwórz grę w dwóch przeglądarkach, utwórz pokój i dołącz po kodzie. Render Free może się wybudzać około minuty. Restart serwera usuwa pokoje z pamięci. [Limity Render Free](https://render.com/docs/free).
+
+## 2. Android i Google Play Internal Testing
+
+Wykonaj A–F przy pierwszym wydaniu. W kroku D ustaw `deploy_render=true`, żeby przetestować Androida z serwerem z etapu 1. Dla pierwszego uploadu zachowaj `publish=false`. Po udanym ręcznym wydaniu możesz użyć G do automatyzacji kolejnych uploadów.
+
+### 0. Co może być publiczne, a czego nie udostępniać
 
 | Element | Gdzie go trzymać | Czy może trafić do repo/issue/logu? |
 |---|---|---|
@@ -28,7 +59,7 @@ Nie wklejaj sekretów do czatu, commit message, README, issues, PR, screenshotó
 
 `.gitignore` blokuje część typowych nazw, ale nie zastępuje kontroli: plik `credentials.json` o innej nazwie może zostać dodany. Ignorowanie nie usuwa pliku, który już był śledzony. Wszystkie klucze twórz **poza folderem repo**. Nie kopiuj kluczy z `daily_logic`.
 
-## A. Przygotuj konto i aplikację Google Play
+### A. Przygotuj konto i aplikację Google Play
 
 1. Zaloguj się do [Play Console](https://play.google.com/console) na swoim koncie właściciela. Dokończ wymagane przez Google sprawdzenie konta, urządzenia i danych. Dokumenty przesyłaj tylko w Console.
 2. Wybierz **Create app / Utwórz aplikację**. Ustaw nazwę `Threefold`, język domyślny, typ **Game / Gra**, model cenowy zgodny z planem i wymagane oświadczenia.
@@ -38,7 +69,7 @@ Nie wklejaj sekretów do czatu, commit message, README, issues, PR, screenshotó
 
 **Paczka Internal Testing używa reklam TESTOWYCH Google, bez zarobków.** CI jawnie wymusza `adsMode=test`; debug APK pozostaje bez reklam. Dzieci i nieznany wiek nadal są bez reklam. Przed testem reklam na telefonie wykonaj [konfigurację Internal Testing w ADS.md](ADS.md#internal-testing--reklamy-testowe): publiczne repository variables `ADMOB_APP_ID` i `ADS_PRIVACY_URL` oraz komunikaty UMP w AdMob. Sample App ID pozwala budować bez konta, ale nie gwarantuje emisji ani poprawnego UMP. Gra zawiera SDK AdMob/UMP, dlatego deklaracje oceniaj dla faktycznej paczki i zachowania SDK; tryb testowy nie oznacza automatycznie „brak danych”. Nie deklaruj odbiorców wyłącznie dorosłych — planujemy również dzieci. Nie promuj tej paczki z testową jednostką do produkcji.
 
-## B. Zabezpiecz GitHub przed dodaniem sekretów
+### B. Zabezpiecz GitHub przed dodaniem sekretów
 
 1. Sprawdź [instrukcję bezpieczeństwa Actions](WORKFLOW_SECURITY_PL.md). W **Settings → Actions → General** ustaw zatwierdzanie workflowów dla **wszystkich zewnętrznych współtwórców**, token domyślnie tylko do odczytu i brak pozwolenia na tworzenie/zatwierdzanie PR-ów przez Actions. Nie wyłączaj całego Actions.
 2. Zweryfikuj, kto/aplikacja ma prawo zapisu do `main`. Osoba mogąca zmienić zaufany workflow może również napisać kod wykradający sekrety. Warunki `if` i CODEOWNERS same nie zastępują kontroli dostępu i reguł gałęzi.
@@ -57,7 +88,7 @@ Nie wklejaj sekretów do czatu, commit message, README, issues, PR, screenshotó
 
 Na pierwsze podpisanie wystarczą **cztery pierwsze sekrety**. Przy `publish=false` konto usługowe nie jest wymagane. Nie dodawaj administracyjnego PAT do repo ani sekretów workflowa.
 
-## C. Utwórz upload key lokalnie — Windows / PowerShell
+### C. Utwórz upload key lokalnie — Windows / PowerShell
 
 Jeżeli ta aplikacja ma już zarejestrowany upload key, **użyj istniejącego**. Nie generuj nowego przy każdym wydaniu. Reset klucza to osobna procedura w Play Console.
 
@@ -102,7 +133,7 @@ Na Linux/macOS również użyj `keytool` w prywatnym folderze poza repo. Jeżeli
 
 **Upload key a app signing key:** nasz klucz służy do podpisania wysyłanego AAB. Dla nowej aplikacji w Play App Signing możesz pozwolić Google wygenerować klucz podpisujący APK dostarczane testerom. To odrębne role. Pipeline potrzebuje upload key, nie prywatnego klucza podpisującego zarządzanego przez Google.
 
-## D. Zbuduj pierwsze podpisane AAB, bez uploadu
+### D. Zbuduj pierwsze podpisane AAB, bez uploadu
 
 1. Otwórz [Actions → Google Play · Internal Testing](https://github.com/kpok/Tictactoe/actions/workflows/google-play-internal.yml).
 2. Kliknij **Run workflow**. Upewnij się, że jesteś `kpok` i wybierasz gałąź **`main`**.
@@ -133,7 +164,7 @@ Pipeline sprawdza SHA źródeł i hash **niepodpisanego** artefaktu przed podpis
 
 **Zatrzymanie kontrolne:** na tym etapie nic nie zostało wysłane do Google Play. Nazwa joba `sign-and-publish` nie oznacza uploadu, gdy `publish=false`. Podpisany AAB jest jednak publicznym artefaktem GitHuba (retencja 1 dzień).
 
-## E. Pierwszy upload ręcznie, tylko Internal Testing
+### E. Pierwszy upload ręcznie, tylko Internal Testing
 
 1. W Play Console wybierz **właściwą aplikację** i **Internal testing**.
 2. Przejdź do wydań i wybierz utworzenie nowego wydania. Skonfiguruj **Play App Signing** zgodnie z ekranem Console; dla nowej aplikacji możesz wybrać klucz podpisu generowany przez Google.
@@ -145,7 +176,7 @@ Pipeline sprawdza SHA źródeł i hash **niepodpisanego** artefaktu przed podpis
 
 Pierwszy ręczny upload rejestruje pakiet dla używanej przez nas akcji API. Nie próbujemy tworzyć aplikacji samym API. Uruchomienie CI ponownie z `publish=false` nie zużywa kodu wersji w Play; upload do Play już tak.
 
-## F. Dodaj testerów i zainstaluj grę przez Play
+### F. Dodaj testerów i zainstaluj grę przez Play
 
 1. W sekcji testerów Internal testing utwórz listę e-mail albo użyj właściwej grupy Google. Dodaj swoje konto Google z telefonu oraz wybranych testerów. Nie commituj listy e-maili.
 2. Zapisz listę/wybór testerów. Skopiuj link do dołączenia do testu i przekaż go prywatnie właściwym osobom.
@@ -154,7 +185,7 @@ Pierwszy ręczny upload rejestruje pakiet dla używanej przez nas akcji API. Nie
 5. Sprawdź pierwszy start, AI, lokalne PvP, limit3 znaków/FIFO, języki, zapis/wznowienie po zamknięciu aplikacji, Wstecz i układ ekranu. Włącz tryb samolotowy i sprawdź lokalną grę. Przy kolejnym wydaniu sprawdź aktualizację **bez odinstalowania** i zachowanie danych.
 6. W „Reklamy i wiek” potwierdź status „Reklamy testowe”. Reklama może się nie załadować lub nie wypełnić, co nie blokuje gry. Dla osób poniżej 18 lat i o nieznanym wieku potwierdź brak żądań reklam, zgodnie z bramką Families. Jeśli paczka była budowana z `deploy_render=true`, włącz **Online** i rozegraj mecz z drugim telefonem lub przeglądarką, dołączając po kodzie.
 
-## G. Opcjonalnie: kolejne wydania automatycznie przez API
+### G. Opcjonalnie: kolejne wydania automatycznie przez API
 
 Ten etap nie jest potrzebny do pierwszego ręcznego testu. Nie dodawaj długowiecznego klucza „na zapas”.
 
@@ -177,7 +208,7 @@ Gdy aplikacja ma stan draft, zacznij od `draft`; później dokończ ją w Consol
 9. Po zielonym runie potwierdź w Console **pakiet, versionCode, ścieżkę internal i status**. Nie traktuj samego zielonego builda albo zielonego draftu jako potwierdzenia dostępności dla testerów.
 10. Zaktualizuj grę przez Play i wykonaj test z etapu F. Nie ponawiaj w ciemno uploadu z tym samym versionCode po timeoutcie — najpierw sprawdź, czy Google już go przyjęło.
 
-## H. Kontrola przed każdym commitem i wydaniem
+### H. Kontrola przed każdym commitem i wydaniem
 
 W folderze repo, przed zatwierdzeniem:
 
@@ -201,7 +232,7 @@ Lista przed wydaniem:
 - [ ] Tester używa właściwego konta Google; lista i link są zapisane.
 - [ ] Deklaracje odpowiadają paczce; Internal Testing wskazuje profil reklam testowych, bez przychodu; profilu testowego nie promuj do produkcji.
 
-## I. Błędy i przypadkowe ujawnienie
+### I. Błędy i przypadkowe ujawnienie
 
 | Problem | Co zrobić |
 |---|---|
@@ -226,7 +257,7 @@ Lista przed wydaniem:
 4. Usuń niebezpieczne artefakty/logi/kopie i dopiero po unieważnieniu poświadczeń oczyść historię Git zgodnie z procedurą incydentu. Sam `.gitignore`, nowy commit lub przepisanie historii nie usuwa cudzych kopii.
 5. Sprawdź uruchomienia Actions i zmiany w Play/Cloud. Nie obracaj bez potrzeby właściwego app signing key — to inna operacja niż reset upload key.
 
-## Źródła i zakres weryfikacji
+### Źródła i zakres weryfikacji
 
 Instrukcja odzwierciedla kod pipeline’u i oficjalne źródła sprawdzone 2026-10-27:
 
@@ -239,19 +270,43 @@ Instrukcja odzwierciedla kod pipeline’u i oficjalne źródła sprawdzone 2026-
 
 Nie odczytano Twoich sekretów, nie sprawdzono zawartości Twojego konta Play, nie wygenerowano klucza i nie wykonano podpisania/uploadu w ramach przygotowania instrukcji. Gotowy workflow nie jest dowodem udanego wydania. Rzeczywisty wynik wymaga wykonania powyższych kroków przez właściciela.
 
-## Render Free dla gry online
+## 3. iPhone i TestFlight
 
-1. Zaloguj się na [Render Dashboard](https://dashboard.render.com/). Wybierz **New → Blueprint**, połącz konto GitHub, wybierz `kpok/Tictactoe` i gałąź `main`. Render odczyta `render.yaml`. Przed zatwierdzeniem sprawdź, czy widzisz jedną usługę Web Service `threefold` na planie **Free**, w regionie Frankfurt, z wyłączonym Auto-Deploy. Zatwierdzenie tworzy usługę i uruchamia pierwszy deploy. [Dokumentacja Blueprint](https://render.com/docs/infrastructure-as-code).
-2. Gdy usługa będzie **Live**, skopiuj jej adres HTTPS z nagłówka panelu, np. `https://twoja-usluga.onrender.com`. Otwórz ten adres oraz `/health`, gdzie odpowiedź powinna zawierać `{"ok":true}`. W panelu usługi skopiuj też **Service ID** zaczynające się od `srv-`. Zobaczysz je również w adresie dashboardu tej usługi.
-3. W Render **Account Settings → API Keys** wybierz **Create API key** i nadaj kluczowi nazwę, np. `threefold-github-actions`. W GitHub użyj dokładnych nazw z tabeli. [Dokumentacja kluczy Render](https://render.com/docs/api-keys).
+TestFlight jest częścią [Apple Developer Program](https://developer.apple.com/programs/enroll/). Apple podaje **99 USD rocznie**. Cenę w lokalnej walucie zobaczysz przy rejestracji. Do rejestracji i wysyłki nie potrzebujesz iPhone’a. Do poniższej ścieżki podpisu potrzebujesz dostępu do Maca z Xcode 26 lub nowszym, a do instalacji beta potrzebujesz iPhone’a z iOS 16 lub nowszym. Obecny GitHub Actions tworzy niepodpisane archiwum.
 
-| Nazwa | Miejsce w GitHub | Wartość |
-|---|---|---|
-| `RENDER_API_KEY` | **Settings → Environments → render-internal → Environment secrets** | Klucz API Rendera |
-| `RENDER_SERVICE_ID` | **render-internal → Environment variables** | Identyfikator `srv-…` |
-| `THREEFOLD_API_URL` | **Settings → Secrets and variables → Actions → Variables → Repository variables** | Publiczny adres HTTPS, bez `/health` ani innej ścieżki |
+### 1. Zarejestruj się u Apple
 
-W środowisku `render-internal` ustaw **Deployment branches and tags → Selected branches and tags** i dodaj gałąź `main`. Dane podpisu Androida i opcjonalny `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` nadal dodajesz do `google-play-internal` według B–C i G. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
+1. Użyj własnego Apple Account z włączonym uwierzytelnianiem dwuskładnikowym. Wejdź na stronę [Apple Developer Program](https://developer.apple.com/programs/enroll/) i rozpocznij rejestrację.
+2. Jako osoba fizyczna lub JDG wybierz **Individual**. Apple może poprosić o potwierdzenie tożsamości. Zaakceptuj umowę, opłać członkostwo i poczekaj na aktywację. Przy późniejszej publicznej publikacji Apple wyświetla imię i nazwisko jako nazwę sprzedawcy.
 
-4. W [Google Play · Internal Testing](https://github.com/kpok/Tictactoe/actions/workflows/google-play-internal.yml) kliknij **Run workflow** na `main` z `deploy_render=true`, `publish=false` i wolnym `version_code`. Workflow zapisze ten sam adres dla AAB i Rendera, zbuduje paczkę, wdroży dokładny commit i sprawdzi jego status oraz `/health`. Potem podpisze AAB. Pobierz artefakt i wykonaj ręczny upload z sekcji E. Kolejne wydania możesz wysyłać automatycznie według G.
-5. Na pierwszym telefonie zainstaluj build z Google Play, wybierz **Online** i utwórz pokój. Na drugim urządzeniu otwórz grę pod adresem Rendera albo zainstaluj tę samą wersję i dołącz po kodzie. Sprawdź ruchy w obie strony i wznowienie po utracie połączenia. Render Free może potrzebować około minuty na wybudzenie. Restart serwera usuwa pokoje. [Limity Render Free](https://render.com/docs/free).
+### 2. Zarejestruj identyfikator i dodaj aplikację
+
+1. W [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list) wybierz **Identifiers → + → App IDs → App**. Utwórz jawny identyfikator `com.kpok.threefold`, zgodny z projektem iOS.
+2. W [App Store Connect](https://appstoreconnect.apple.com/) wybierz **Apps → + → New App**. Zaznacz **iOS**, wpisz nazwę **Threefold**, wybierz język, dopasuj **Bundle ID** i podaj własne SKU, np. `threefold-ios`. W razie blokady zaakceptuj wymagane umowy jako Account Holder.
+3. Jeśli identyfikator jest zajęty, ustal nowy i użyj go zarówno w projekcie Xcode iOS, jak i w App Store Connect.
+
+### 3. Zbuduj podpisane archiwum w Xcode
+
+1. Na Macu pobierz repo i przejdź do jego katalogu. Wersja offline wymaga tylko tych poleceń:
+
+   ```sh
+   npm ci
+   npm run ios:sync
+   open ios/App/App.xcodeproj
+   ```
+
+   Dla wersji online podmień polecenie synchronizacji na `THREEFOLD_API_URL=https://twoja-usluga.onrender.com npm run ios:sync`, używając adresu działającego Rendera z [etapu Render Free](#1-render-free). W repo używamy Node 24 do buildów mobilnych.
+
+2. W Xcode otwórz **Settings → Accounts** i dodaj swoje konto Apple. Wybierz target **App → Signing & Capabilities**, zaznacz **Automatically manage signing** i wybierz zespół Apple Developer Program. Sprawdź identyfikator. W **General** ustaw wersję i numer buildu. Przy kolejnych uploadach zwiększaj numer buildu.
+3. Wybierz cel **Any iOS Device**, a następnie **Product → Archive**. W Organizerze wybierz archiwum i kliknij **Distribute App → TestFlight Internal Only**. Jeśli planujesz udostępnić ten sam build testerom zewnętrznym, wybierz **TestFlight & App Store**. Ten upload udostępnia build w App Store Connect do dalszej dystrybucji. [Instrukcja podpisu i dystrybucji Xcode](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases).
+4. Poczekaj, aż build pojawi się na karcie **TestFlight**. Jeśli panel pyta o zgodność eksportową, odpowiedz zgodnie z faktycznym użyciem szyfrowania w paczce.
+
+### 4. Zainstaluj przez TestFlight
+
+- **Wewnętrznie:** w **TestFlight → Internal Testing** utwórz grupę, dodaj build i siebie jako testera. Tester wewnętrzny jest użytkownikiem App Store Connect z odpowiednią rolą. [Apple: testerzy wewnętrzni](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/).
+- **Dla znajomych:** utwórz też grupę zewnętrzną, dodaj build i informacje o teście, a pierwszy build prześlij do przeglądu beta. Po zatwierdzeniu udostępnij zaproszenie e-mailem albo linkiem. [Apple: testerzy zewnętrzni](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers).
+- Na iPhonie zainstaluj **TestFlight** z App Store, otwórz zaproszenie i zainstaluj Threefold. Sprawdź grę offline i wznowienie partii, a jeśli paczka ma adres Rendera, rozegraj mecz online z Androidem po kodzie pokoju.
+
+#### Co robi GitHub Actions
+
+Workflow [iOS · unsigned device archive](https://github.com/kpok/Tictactoe/actions/workflows/ios-build.yml) buduje plik `Threefold-iOS-unsigned.zip` na macOS. To archiwum do weryfikacji kompilacji. Do TestFlight użyj podpisanego archiwum z kroku 3. Automatyczny podpis i upload w GitHub Actions pozostają do skonfigurowania po aktywacji członkostwa Apple.

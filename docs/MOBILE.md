@@ -37,7 +37,7 @@ Pakiet zawiera lokalne HTML/CSS/JS, tłumaczenia i worker AI; działa offline od
 
 ## Internal Testing
 
-Instrukcja: [GOOGLE_PLAY_TESTING.md](GOOGLE_PLAY_TESTING.md). Workflow `Google Play · Internal Testing` jest ręczny, uruchamiany z main. Weryfikuje ponownie dokładnie wybrany commit przez reusable CI, następnie podpisuje wcześniej zbudowany AAB. Upload wymaga jawnego publish=true; track jest zawsze internal, nigdy production.
+Instrukcja: [Wspólna instrukcja konfiguracji](GOOGLE_PLAY_TESTING.md#2-android-i-google-play-internal-testing). Workflow `Google Play · Internal Testing` jest ręczny, uruchamiany z main. Weryfikuje ponownie dokładnie wybrany commit przez reusable CI, następnie podpisuje wcześniej zbudowany AAB. Upload wymaga jawnego publish=true; track jest zawsze internal, nigdy production.
 
 Brak sekretów/konfiguracji Play blokuje podpisanie/upload, ale nie blokuje normalnego CI i emulatora. Ten kod nie zakłada konta Play, nie tworzy kluczy produkcyjnych i nie publikuje automatycznie.
 
@@ -52,6 +52,6 @@ Ustaw publiczny adres HTTPS Rendera jako zmienną repozytorium `THREEFOLD_API_UR
 
 ## iOS bez konta Apple
 
-[Instrukcja podpisu i TestFlight](APPLE_TESTFLIGHT.md).
+[Instrukcja podpisu i TestFlight](GOOGLE_PLAY_TESTING.md#3-iphone-i-testflight).
 
 Workflow `iOS · unsigned device archive` synchronizuje Capacitor przez Swift Package Manager i buduje niepodpisane archiwum urządzenia na macOS. Z artefaktu pobierz `Threefold-iOS-unsigned.zip`. Bez podpisu archiwum służy do potwierdzenia przebiegu buildu. Instalacja na iPhonie i TestFlight wymagają podpisanej paczki i konfiguracji Apple. Gdy ustawisz `THREEFOLD_API_URL`, build iOS użyje tego samego API co Android. Pierwsza wersja iOS jest bez reklam.
