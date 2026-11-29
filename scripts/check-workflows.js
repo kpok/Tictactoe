@@ -77,7 +77,7 @@ export function checkPolicy(workflows,pins){
       if(name==='verify'){
         assert.equal(job.uses,'./.github/workflows/ci-pipeline.yml');
         assert.equal(job.needs,'validate');
-        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}',mobile_api_url:"${{ inputs.deploy_render && vars.THREEFOLD_API_URL || '' }}"});
+        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}',mobile_api_url:"${{ needs.validate.outputs.mobile_api_url }}"});
         for(const key of ['steps','runs-on','concurrency','environment','env'])assert.equal(job[key],undefined,`${label}: unexpected caller property`);
         continue;
       }
@@ -91,11 +91,11 @@ export function checkPolicy(workflows,pins){
       if(name==='sign-and-publish'){
         assert.deepEqual(job.needs,['verify','deploy-render']);assert.equal(job.environment,'google-play-internal');
       }else if(name==='deploy-render'){
-        assert.equal(job.needs,'verify');assert.equal(job.environment,'render-internal');
+        assert.deepEqual(job.needs,['validate','verify']);assert.equal(job.environment,'render-internal');
         const steps=job.steps.filter(step=>JSON.stringify(step).includes('secrets.'));
         assert.equal(steps.length,1);
         assert.equal(steps[0].run,'node scripts/deploy-render.js');
-        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ vars.THREEFOLD_API_URL }}'});
+        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}'});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);

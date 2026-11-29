@@ -48,7 +48,7 @@ CI sprawdza rzeczywisty manifest AAB przez bundletool1.18.3 z kontrolą SHA-256:
 
 ## Tryb Online na urządzeniach
 
-Ustaw publiczny adres HTTPS Rendera jako zmienną repozytorium `THREEFOLD_API_URL`. Ustaw tę samą wartość w środowisku `render-internal`, jeśli nadpisujesz ją tam na potrzeby deployu. W ręcznym wydaniu Androida zaznacz `deploy_render`. Build zostanie przygotowany z adresem API, a workflow wdroży serwer i sprawdzi jego gotowość przed podpisem. Bez adresu paczka działa offline. Zaproszenie otwiera wersję web, a w aplikacji do pokoju można dołączyć po kodzie.
+Ustaw publiczny adres HTTPS Rendera jako zmienną repozytorium `THREEFOLD_API_URL`. W ręcznym wydaniu Androida zaznacz `deploy_render`. Build zostanie przygotowany z adresem API, a workflow wdroży serwer i sprawdzi jego gotowość przed podpisem. Bez adresu paczka działa offline. Zaproszenie otwiera wersję web, a w aplikacji do pokoju można dołączyć po kodzie.
 
 ## iOS bez konta Apple
 

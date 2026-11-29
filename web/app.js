@@ -134,7 +134,7 @@ function render(){
   $('online-banner').hidden=mode!=='online'||!session;$('room-label').textContent=t('room');$('room-code').textContent=session?.code||'';
   $('leave-room').hidden=!session;
   $('connection-note').textContent=mode==='online'?t('onlineConnection'):t('offlineNote');
-  if(nativeApp&&adsState.allowed&&ended)$('restart').querySelector('span').textContent=`${t('newRound')} · ${t('adsLoading').replace('…','')}`;
+  if(nativeAds&&mode!=='online'&&adsState.allowed&&ended)$('restart').querySelector('span').textContent=`${t('newRound')} · ${t('adsLoading').replace('…','')}`;
   if(adTransition)$('restart').querySelector('span').textContent=t('adsLoading');
   $('sound').textContent=sound?'♫':'♪';$('sound').setAttribute('aria-label',t(sound?'soundOn':'soundOff'));$('sound').setAttribute('aria-pressed',String(sound));$('sound').title=t(sound?'soundOn':'soundOff');
 }
@@ -165,7 +165,7 @@ function move(index){
 async function localRestart(confirmActive=true){
   if(adTransition)return;
   if(confirmActive&&localGame.moves&&!localGame.winner&&!localGame.draw&&!window.confirm(t('resetConfirm')))return;
-  if(nativeApp&&(localGame.winner||localGame.draw)){
+  if(nativeAds&&(localGame.winner||localGame.draw)){
     const previous=localGame,expected=generation;adTransition=true;render();
     try{await ads.betweenRounds(roundId);}catch{/* Ads must never prevent the next game. */}finally{adTransition=false;render();}
     if(previous!==localGame||expected!==generation)return;
