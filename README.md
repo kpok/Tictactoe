@@ -95,6 +95,8 @@ Szczegóły: [Android/build/E2E](docs/MOBILE.md), [konfiguracja Play i sekretów
 
 ## Źródła i dokumentacja
 
+- [Backlog produktu](docs/BACKLOG.md) — pomysły na kolejne funkcje i odnośnik do planu wydania.
+
 - `web/engine.js` — czyste reguły i walidacja zapisu.
 - `web/ai.js`, `web/ai-worker.js` — komputer.
 - `web/app.js`, `web/styles.css` — interfejs.
