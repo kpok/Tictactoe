@@ -17,7 +17,8 @@
     "test:e2e:ui": "playwright test --ui",
     "android:sync": "npm run build && cap sync android",
     "android:build": "npm run android:sync && cd android && ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:bundleRelease",
-    "check:workflows": "node scripts/check-workflows.js"
+    "check:workflows": "node scripts/check-workflows.js",
+    "ios:sync": "npm run build && cap sync ios"
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.3",
@@ -26,6 +27,7 @@
   },
   "dependencies": {
     "@capacitor/android": "8.5.3",
-    "@capacitor/core": "8.5.3"
+    "@capacitor/core": "8.5.3",
+    "@capacitor/ios": "8.5.3"
   }
 }
