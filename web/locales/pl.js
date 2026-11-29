@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Reklamy testowe",
   "adsStatusLive": "Reklamy włączone",
   "adsLoading": "Reklama…",
-  "adsNativePrivacy": "Partia, ustawienia i przedział wieku są zapisane na urządzeniu. Reklamy są domyślnie wyłączone. Po ich włączeniu Google AdMob może przetwarzać dane urządzenia i połączenia; żądamy reklam niespersonalizowanych o kategorii G. Reklamy dla osób poniżej 18 lat lub o nieznanym wieku wymagają osobno zweryfikowanej konfiguracji Families. Brak reklamy nie blokuje gry. Wybór wieku i prywatności można zmienić tutaj."
+  "adsNativePrivacy": "Partia, ustawienia i przedział wieku są przechowywane na tym urządzeniu. O tym, czy reklamy mogą się pojawić, decyduje profil reklam tej wersji Androida oraz wynik kontroli prywatności. Google AdMob może przetwarzać dane urządzenia i połączenia; prosimy o niespersonalizowane reklamy kategorii G. Dla osób poniżej 18 lat lub o nieznanym wieku reklamy pozostają wyłączone, chyba że osobno zweryfikowano i włączono ustawienia Families. Brak reklamy lub brak kwalifikacji do jej wyświetlenia nie blokuje gry. Wiek i opcje prywatności można zmienić tutaj."
 };

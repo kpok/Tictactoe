@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Annunci di prova",
   "adsStatusLive": "Annunci attivati",
   "adsLoading": "Pubblicità…",
-  "adsNativePrivacy": "Partita, impostazioni e fascia d’età restano sul dispositivo. Gli annunci sono disattivati per impostazione iniziale. Se attivati, Google AdMob può elaborare dati del dispositivo e della connessione; richiediamo annunci non personalizzati di categoria G. Minori di 18 anni ed età sconosciute richiedono impostazioni Families verificate. Senza annunci si continua a giocare. Modifica qui le tue scelte."
+  "adsNativePrivacy": "La partita, le impostazioni e la fascia d’età restano su questo dispositivo. Gli annunci possono apparire solo se il profilo di questa versione Android e i controlli sulla privacy lo consentono. Google AdMob può elaborare dati del dispositivo e della connessione; richiediamo annunci non personalizzati di categoria G. Per chi ha meno di 18 anni o un’età sconosciuta, gli annunci restano disattivati finché le impostazioni Families non sono state verificate e attivate separatamente. L’assenza di annunci o l’inidoneità non impedisce di giocare. Qui puoi modificare età e scelte sulla privacy."
 };

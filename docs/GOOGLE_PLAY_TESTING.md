@@ -149,7 +149,7 @@ Pierwszy ręczny upload rejestruje pakiet dla używanej przez nas akcji API. Nie
 3. Tester otwiera link, będąc zalogowany na **konto dodane do listy**, akceptuje udział i przechodzi do instalacji przez Google Play. Sam link nie zastępuje przypisania konta do testu. Publikacja/link mogą wymagać czasu na przetworzenie.
 4. Jeśli wcześniej masz debug APK z GitHuba z tym samym pakietem, instalacja wersji Play może kolidować z innym podpisem. Zapisz potrzebne wyniki gry i odinstaluj debugową wersję przed instalacją Play — odinstalowanie usuwa lokalne dane.
 5. Sprawdź pierwszy start, AI, lokalne PvP, limit3 znaków/FIFO, języki, zapis/wznowienie po zamknięciu aplikacji, Wstecz i układ ekranu. Włącz tryb samolotowy i sprawdź lokalną grę. Przy kolejnym wydaniu sprawdź aktualizację **bez odinstalowania** i zachowanie danych.
-6. Potwierdź, że w tym wydaniu reklamy są wyłączone. Gra online nie jest dostępna w natywnym v1; backend online i iOS są osobnym etapem.
+6. W „Reklamy i wiek” potwierdź status „Reklamy testowe”. Reklama może się nie załadować lub nie wypełnić, co nie blokuje gry. Dla osób poniżej 18 lat i o nieznanym wieku potwierdź brak żądań reklam, zgodnie z bramką Families. Gra online nie jest dostępna w natywnym v1; backend online i iOS są osobnym etapem.
 
 ## G. Opcjonalnie: kolejne wydania automatycznie przez API
 
@@ -196,7 +196,7 @@ Lista przed wydaniem:
 - [ ] Właściwy podpisany AAB, pakiet `com.kpok.threefold`, poprawny versionCode.
 - [ ] Ekran Google Play wskazuje **Internal testing**, nie produkcję.
 - [ ] Tester używa właściwego konta Google; lista i link są zapisane.
-- [ ] Deklaracje odpowiadają paczce; reklamy domyślnie wyłączone.
+- [ ] Deklaracje odpowiadają paczce; Internal Testing wskazuje profil reklam testowych, bez przychodu; profilu testowego nie promuj do produkcji.
 
 ## I. Błędy i przypadkowe ujawnienie
 

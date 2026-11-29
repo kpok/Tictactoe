@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "测试广告",
   "adsStatusLive": "广告已开启",
   "adsLoading": "广告…",
-  "adsNativePrivacy": "游戏、设置和年龄组保存在此设备。广告默认关闭。开启后，Google AdMob可能处理设备和连接数据；我们请求非个性化的G级广告。未满18岁或年龄未知的广告需要单独验证的Families配置。没有广告也能继续游戏。您可以在此更改选项。"
+  "adsNativePrivacy": "游戏、设置和年龄组保存在此设备。只有在此 Android 版本的广告配置和隐私检查允许时才会显示广告。Google AdMob 可能会处理设备和连接数据；我们请求非个性化的 G 级广告。未满 18 岁或年龄未知时，除非 Families 设置经过单独审核并启用，否则广告保持关闭。没有可用广告或不符合展示条件都不会影响游戏。您可以在此更改年龄和隐私选项。"
 };

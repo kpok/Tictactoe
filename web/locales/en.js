@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Test ads",
   "adsStatusLive": "Ads enabled",
   "adsLoading": "Advertisement…",
-  "adsNativePrivacy": "Your game, settings and age group stay on this device. Ads are disabled by default. When enabled, Google AdMob may process device and connection data; we request non-personalized G-rated ads. Ads for under-18s or unknown ages require separately verified Families settings. Unavailable ads never block play. You can change age and privacy choices here."
+  "adsNativePrivacy": "Your game, settings, and age group stay on this device. Ads can appear only when this Android build's ad profile and the privacy checks allow them. Google AdMob may process device and connection data; we request non-personalized G-rated ads. For under-18 or unknown ages, ads stay off unless Families settings have been separately reviewed and enabled. An unavailable or ineligible ad never blocks play. You can change your age and privacy choices here."
 };

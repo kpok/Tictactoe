@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Mga pansubok na ad",
   "adsStatusLive": "Naka-on ang mga ad",
   "adsLoading": "Patalastas…",
-  "adsNativePrivacy": "Sa device na ito naka-save ang laro, mga setting at pangkat ng edad. Naka-off ang mga ad bilang default. Kapag naka-on, maaaring iproseso ng Google AdMob ang data ng device at koneksyon; hindi personalized at G-rated ang hinihinging mga ad. Kailangan ng hiwalay na beripikadong Families settings para sa wala pang 18 o hindi alam ang edad. Tuloy ang laro kahit walang ad. Dito puwedeng baguhin ang edad at privacy."
+  "adsNativePrivacy": "Nananatili sa device na ito ang laro, mga setting, at pangkat ng edad mo. Lalabas lang ang ad kung pinapayagan ito ng ad profile ng Android build na ito at ng mga pagsusuri sa privacy. Maaaring magproseso ang Google AdMob ng data ng device at koneksyon; humihiling kami ng hindi personalized na G-rated na mga ad. Para sa wala pang 18 o hindi alam ang edad, naka-off ang mga ad maliban kung hiwalay na nasuri at pinagana ang Families settings. Hindi nakahahadlang sa laro ang walang available na ad o hindi pagiging kwalipikado. Dito mo mababago ang edad at mga pagpili sa privacy."
 };

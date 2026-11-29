@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Testwerbung",
   "adsStatusLive": "Werbung aktiviert",
   "adsLoading": "Werbung…",
-  "adsNativePrivacy": "Spielstand, Einstellungen und Altersgruppe bleiben auf diesem Gerät. Werbung ist standardmäßig deaktiviert. Nach Aktivierung kann Google AdMob Geräte- und Verbindungsdaten verarbeiten; wir fordern nicht personalisierte Werbung der Kategorie G an. Für unter 18 oder unbekanntes Alter sind gesondert geprüfte Families-Einstellungen nötig. Fehlende Werbung blockiert das Spiel nicht. Auswahl hier ändern."
+  "adsNativePrivacy": "Spiel, Einstellungen und Altersgruppe bleiben auf diesem Gerät. Ob Werbung erscheint, hängt vom Anzeigenprofil dieser Android-Version und den Datenschutzeinstellungen ab. Google AdMob kann Geräte- und Verbindungsdaten verarbeiten; wir fordern nicht personalisierte Werbung der Kategorie G an. Für Personen unter 18 oder mit unbekanntem Alter bleibt Werbung ausgeschaltet, bis die Families-Einstellungen separat geprüft und aktiviert wurden. Fehlende oder nicht verfügbare Werbung blockiert das Spiel nicht. Alter und Datenschutzauswahl kannst du hier ändern."
 };

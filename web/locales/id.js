@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Iklan uji coba",
   "adsStatusLive": "Iklan aktif",
   "adsLoading": "Iklan…",
-  "adsNativePrivacy": "Permainan, pengaturan dan kelompok usia disimpan di perangkat ini. Iklan nonaktif secara default. Jika diaktifkan, Google AdMob dapat memproses data perangkat dan koneksi; kami meminta iklan nonpersonalisasi berperingkat G. Usia di bawah 18 atau tidak diketahui memerlukan pengaturan Families yang diverifikasi terpisah. Tanpa iklan, permainan tetap berjalan. Pilihan dapat diubah di sini."
+  "adsNativePrivacy": "Permainan, pengaturan, dan kelompok usia Anda tersimpan di perangkat ini. Iklan hanya dapat muncul jika profil iklan versi Android ini dan pemeriksaan privasi mengizinkannya. Google AdMob dapat memproses data perangkat dan koneksi; kami meminta iklan nonpersonalisasi berperingkat G. Untuk usia di bawah 18 tahun atau yang tidak diketahui, iklan tetap nonaktif kecuali pengaturan Families telah ditinjau dan diaktifkan secara terpisah. Iklan yang tidak tersedia atau tidak memenuhi syarat tidak akan menghalangi permainan. Anda dapat mengubah usia dan pilihan privasi di sini."
 };

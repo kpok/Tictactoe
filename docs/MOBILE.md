@@ -33,7 +33,7 @@ Uwaga: skrypt wyłącza sieć emulatora; używać urządzenia testowego. Debug A
 
 ## Zachowanie aplikacji
 
-Pakiet zawiera lokalne HTML/CSS/JS, tłumaczenia i worker AI; działa offline od pierwszego startu. Natywna wersja v1 ma AI i lokalne PvP. Ukrywa tryb online, którego backend nie jest publicznie wdrożony, i nie rejestruje service workera PWA. Wersja web zachowuje online i PWA. Backup aplikacji Android jest wyłączony. Opcjonalne reklamy są domyślnie wyłączone; szczegóły i warunki dla dzieci: [ADS.md](ADS.md). Brak analityki, płatności i kont.
+Pakiet zawiera lokalne HTML/CSS/JS, tłumaczenia i worker AI; działa offline od pierwszego startu. Natywna wersja v1 ma AI i lokalne PvP. Ukrywa tryb online, którego backend nie jest publicznie wdrożony, i nie rejestruje service workera PWA. Wersja web zachowuje online i PWA. Backup aplikacji Android jest wyłączony. Lokalny Gradle domyślnie używa `adsMode=disabled`; release CI dla Google Play Internal Testing jawnie używa `adsMode=test` z oficjalną jednostką testową Google, a debug pozostaje bez reklam. Web nie korzysta z reklam. Szczegóły i warunki dla dzieci: [ADS.md](ADS.md). Brak analityki, płatności i kont.
 
 ## Internal Testing
 

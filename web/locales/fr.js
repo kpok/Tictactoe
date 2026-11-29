@@ -125,5 +125,5 @@ export default {
   "adsStatusTest": "Publicités de test",
   "adsStatusLive": "Publicités activées",
   "adsLoading": "Publicité…",
-  "adsNativePrivacy": "La partie, les réglages et la tranche d’âge restent sur cet appareil. Les publicités sont désactivées par défaut. Une fois activées, Google AdMob peut traiter des données de l’appareil et de connexion ; nous demandons des annonces non personnalisées classées G. Les moins de 18 ans et âges inconnus nécessitent une configuration Families vérifiée. Sans annonce, le jeu continue. Modifiez vos choix ici."
+  "adsNativePrivacy": "La partie, les réglages et la tranche d’âge restent sur cet appareil. Les annonces ne peuvent apparaître que si le profil de cette version Android et les contrôles de confidentialité les autorisent. Google AdMob peut traiter des données de l’appareil et de connexion ; nous demandons des annonces non personnalisées classées G. Pour les moins de 18 ans ou les âges inconnus, les annonces restent désactivées sauf si les paramètres Families ont été vérifiés et activés séparément. L’absence d’annonce ou l’inéligibilité n’empêche jamais de jouer. Vous pouvez modifier ici l’âge et les choix de confidentialité."
 };
