@@ -7,7 +7,7 @@ import { checkPolicy, readWorkflows, readPins, evaluateGate, ownerContext } from
 const workflows=await readWorkflows(),pins=await readPins();
 function mutate(change){const copy=structuredClone(workflows);change(copy);assert.throws(()=>checkPolicy(copy,pins));}
 test('actual workflow gates admit only the owner on main and reject hostile event contexts',()=>{
-  assert.equal(checkPolicy(workflows,pins),12);
+  assert.equal(checkPolicy(workflows,pins),13);
   const gate=workflows['ci-pipeline.yml'].jobs['build-and-unit-tests'].if;
   assert.equal(evaluateGate(gate,ownerContext({event_name:'workflow_dispatch'})),true);
   assert.equal(evaluateGate(gate,ownerContext({actor:'kpok',triggering_actor:'attacker'})),false);
@@ -64,4 +64,13 @@ test('internal release cannot silently switch to live ads or lose native configu
   }
   mutate(w=>w['google-play-internal.yml'].jobs['sign-and-publish'].env.ADMOB_APP_ID='other');
   mutate(w=>{const s=w['ci-pipeline.yml'].jobs['android-build'].steps.find(s=>s.name==='Verify test-only release and disabled debug ad configuration');s.run='echo skipped';});
+});
+
+test('Render deploy stays opt-in and blocks signing when requested but unsuccessful',()=>{
+  mutate(w=>w['google-play-internal.yml'].on.workflow_dispatch.inputs.deploy_render.default=true);
+  mutate(w=>w['google-play-internal.yml'].jobs['deploy-render'].environment='google-play-internal');
+  mutate(w=>w['google-play-internal.yml'].jobs['sign-and-publish'].needs=['verify']);
+  mutate(w=>{const job=w['google-play-internal.yml'].jobs['sign-and-publish'];
+    job.if=job.if.replace("needs.deploy-render.result == 'success'","needs.deploy-render.result == 'failure'");
+  });
 });

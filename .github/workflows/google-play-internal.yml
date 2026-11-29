@@ -7,6 +7,10 @@ on:
         description: Unique integer greater than every versionCode already uploaded to Play
         required: true
         type: string
+      deploy_render:
+        description: Deploy the verified commit to Render before signing
+        type: boolean
+        default: false
       publish:
         description: Upload to Google Play Internal Testing (false builds a signed AAB for first manual upload)
         type: boolean
@@ -71,7 +75,7 @@ jobs:
       version_code: ${{ inputs.version_code }}
     # Deliberately do not inherit signing or Google Play secrets into tests.
 
-  sign-and-publish:
+  deploy-render:
     if: >-
       github.repository == 'kpok/Tictactoe' &&
       github.repository_id == '969630128' &&
@@ -80,14 +84,52 @@ jobs:
       github.actor == 'kpok' &&
       github.triggering_actor == 'kpok' &&
       github.ref == 'refs/heads/main' &&
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch' &&
+      inputs.deploy_render
+    needs: verify
+    permissions:
+      contents: read
+    concurrency:
+      group: trusted-threefold-deploy-render
+      cancel-in-progress: false
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment: render-internal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Deploy verified commit to Render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          THREEFOLD_API_URL: ${{ vars.THREEFOLD_API_URL }}
+        run: node scripts/deploy-render.js
+
+  sign-and-publish:
+    if: >-
+      !cancelled() &&
+      github.repository == 'kpok/Tictactoe' &&
+      github.repository_id == '969630128' &&
+      github.repository_owner_id == '10676481' &&
+      github.actor_id == '10676481' &&
+      github.actor == 'kpok' &&
+      github.triggering_actor == 'kpok' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      needs.verify.result == 'success' &&
+      (needs.deploy-render.result == 'success' || (inputs.deploy_render == false && needs.deploy-render.result == 'skipped'))
     permissions:
       contents: read
     concurrency:
       group: trusted-threefold-sign-and-publish
       cancel-in-progress: false
     name: Sign verified AAB · optionally upload to internal only
-    needs: verify
+    needs: [verify, deploy-render]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: google-play-internal

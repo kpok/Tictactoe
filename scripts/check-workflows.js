@@ -35,7 +35,7 @@ const workflowJobs={
   'ci-pipeline.yml':['android-build','android-emulator-e2e','build-and-unit-tests','playwright','release-upgrade'],
   'deploy.yml':['package'],
   'repo-diagnostics.yml':['actions-smoke','diagnostics','jekyll-smoke'],
-  'google-play-internal.yml':['sign-and-publish','validate','verify']
+  'google-play-internal.yml':['deploy-render','sign-and-publish','validate','verify']
 };
 export async function readPins(){return JSON.parse(await readFile(resolve(root,'.github/action-pins.json'),'utf8'));}
 export function checkPolicy(workflows,pins){
@@ -52,13 +52,25 @@ export function checkPolicy(workflows,pins){
       total++;const label=`${file}/${name}`;
       assert.deepEqual(job.permissions,{contents:'read'},`${label}: excessive token permissions`);
       assert.equal(job.secrets,undefined,`${label}: do not inherit secrets`);
+      let gate=job.if;
+      if(name==='deploy-render'){
+        const suffix=' && inputs.deploy_render';
+        assert.ok(gate.endsWith(suffix));
+        gate=gate.slice(0,-suffix.length);
+      }
+      if(name==='sign-and-publish'){
+        const prefix='!cancelled() && ';
+        const suffix=" && needs.verify.result == 'success' && (needs.deploy-render.result == 'success' || (inputs.deploy_render == false && needs.deploy-render.result == 'skipped'))";
+        assert.ok(gate.startsWith(prefix)&&gate.endsWith(suffix));
+        gate=gate.slice(prefix.length,-suffix.length);
+      }
       for(const event_name of ['push','workflow_dispatch']){
-        assert.equal(evaluateGate(job.if,ownerContext({event_name})),ci||event_name==='workflow_dispatch',`${label}: trusted event blocked`);
+        assert.equal(evaluateGate(gate,ownerContext({event_name})),ci||event_name==='workflow_dispatch',`${label}: trusted event blocked`);
       }
       const denied=[{repository:'attacker/Tictactoe'},{repository:'kpok/other'},{repository_id:'999'},{repository_owner_id:'999'},{actor_id:'999'},{actor:'collaborator'},{triggering_actor:'collaborator'},{actor:'dependabot[bot]',actor_id:'49699333'},{ref:'refs/heads/feature'},{ref:'refs/tags/main'}];
       for(const event_name of ['pull_request','pull_request_target','workflow_run','workflow_call','repository_dispatch','schedule','release','issue_comment'])denied.push({event_name});
       for(const key of Object.keys(ownerContext().github))denied.push({[key]:undefined});
-      for(const bad of denied)assert.equal(evaluateGate(job.if,ownerContext({event_name:'workflow_dispatch',...bad})),false,`${label}: unauthorized context ${JSON.stringify(bad)}`);
+      for(const bad of denied)assert.equal(evaluateGate(gate,ownerContext({event_name:'workflow_dispatch',...bad})),false,`${label}: unauthorized context ${JSON.stringify(bad)}`);
       if(name==='verify'){
         assert.equal(job.uses,'./.github/workflows/ci-pipeline.yml');
         assert.equal(job.needs,'validate');
@@ -74,7 +86,13 @@ export function checkPolicy(workflows,pins){
       assert.equal(group,`trusted-threefold-${ci?'${{ github.workflow }}-':''}${name}${name==='build-and-unit-tests'?'-${{ matrix.node }}':''}`);
       assert.ok(!groups.has(group),`${label}: shared concurrency group`);groups.add(group);
       if(name==='sign-and-publish'){
-        assert.equal(job.needs,'verify');assert.equal(job.environment,'google-play-internal');
+        assert.deepEqual(job.needs,['verify','deploy-render']);assert.equal(job.environment,'google-play-internal');
+      }else if(name==='deploy-render'){
+        assert.equal(job.needs,'verify');assert.equal(job.environment,'render-internal');
+        const steps=job.steps.filter(step=>JSON.stringify(step).includes('secrets.'));
+        assert.equal(steps.length,1);
+        assert.equal(steps[0].run,'node scripts/deploy-render.js');
+        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ vars.THREEFOLD_API_URL }}'});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);
@@ -93,6 +111,7 @@ export function checkPolicy(workflows,pins){
   assert.ok(workflows['repo-diagnostics.yml'].jobs.diagnostics.steps.every(s=>!s.uses),'Baseline diagnostics must run without external actions');
   const play=workflows['google-play-internal.yml'];
   assert.equal(play.on.workflow_dispatch.inputs.publish.default,false,'Publishing must be opt-in');
+  assert.equal(play.on.workflow_dispatch.inputs.deploy_render.default,false,'Render deployment must be opt-in');
   const upload=play.jobs['sign-and-publish'].steps.find(s=>s.uses?.startsWith('r0adkll/upload-google-play@'));
   assert.equal(upload?.if,'inputs.publish');assert.equal(upload?.with?.tracks,'internal');
   const adEnv={ADMOB_APP_ID: "${{ vars.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}",ADS_PRIVACY_URL:'${{ vars.ADS_PRIVACY_URL }}'};

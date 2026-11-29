@@ -235,3 +235,9 @@ Instrukcja odzwierciedla kod pipeline’u i oficjalne źródła sprawdzone 2026-
 - [Akcja uploadu — dokładna przypięta wersja](https://github.com/r0adkll/upload-google-play/tree/e738b9dd8f2476ea806d921b64aacd24f34515a5)
 
 Nie odczytano Twoich sekretów, nie sprawdzono zawartości Twojego konta Play, nie wygenerowano klucza i nie wykonano podpisania/uploadu w ramach przygotowania instrukcji. Gotowy workflow nie jest dowodem udanego wydania. Rzeczywisty wynik wymaga wykonania powyższych kroków przez właściciela.
+
+## Opcjonalne wdrożenie serwera przed wydaniem Internal Testing
+
+Utwórz usługę z `render.yaml` w planie Free. W GitHub utwórz środowisko `render-internal` ograniczone do `main` i dodaj w nim sekret `RENDER_API_KEY` oraz zmienne `RENDER_SERVICE_ID` i `THREEFOLD_API_URL` (adres HTTPS usługi, bez ścieżki). W tym samym workflow wybierz `deploy_render=true`. CI zweryfikuje commit i zbuduje AAB, następnie wdroży ten sam commit serwera i sprawdzi `/health` przed podpisaniem i opcjonalnym uploadem przy `publish=true`. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
+
+Przy `deploy_render=false` działa dotychczasowa ścieżka. Jeśli chcesz wykonać tylko testy bez sekretów, uruchom `Build and test`. Ta konfiguracja wdraża API oraz grę web. Włączenie Online w natywnym Androidzie i skonfigurowanie adresu API w paczce to osobna zmiana.
