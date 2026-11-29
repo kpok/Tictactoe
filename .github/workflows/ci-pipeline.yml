@@ -69,7 +69,7 @@ jobs:
       group: trusted-threefold-${{ github.workflow }}-playwright
       cancel-in-progress: false
     name: Playwright · desktop, Android viewport, iPhone WebKit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: build-and-unit-tests
     steps:

@@ -67,7 +67,7 @@ export function checkPolicy(workflows,pins){
         continue;
       }
       assert.equal(job.uses,undefined,`${label}: unreviewed reusable job`);
-      assert.equal(job['runs-on'],'ubuntu-latest',`${label}: hosted runner required`);
+      assert.equal(job['runs-on'],ci&&name==='playwright'?'ubuntu-24.04':'ubuntu-latest',`${label}: hosted runner required`);
       assert.ok(Number.isInteger(job['timeout-minutes'])&&job['timeout-minutes']>0&&job['timeout-minutes']<=25,`${label}: bounded timeout required`);
       assert.equal(job.concurrency?.['cancel-in-progress'],false,`${label}: no cancellation of trusted work`);
       const group=job.concurrency?.group;
