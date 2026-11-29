@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: threefold
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: ">=24.0.0 <25.0.0"

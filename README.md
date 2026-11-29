@@ -85,6 +85,12 @@ docker run --rm -p 3000:3000 threefold
 
 Publiczne uruchomienie wymaga HTTPS, reverse proxy i monitorowania. Ten commit nie provisionuje infrastruktury ani nie wdraża publicznego serwera. `/health` jest endpointem kontroli działania. API nie jest cache’owane przez service workera; tokeny i pokoje nie trafiają do cache offline. Serwer odrzuca obce originy, nielegalne tury, nieaktualne rewizje i nadmierne body; nie loguje tokenów. Przed większym ruchem potrzebne są testy obciążeniowe i trwałość pokojów.
 
+## Test gry online na Render Free
+
+W Render wybierz **New → Blueprint**, połącz repozytorium i wybierz gałąź `main`. Przed zatwierdzeniem sprawdź, czy usługa `threefold` ma plan **Free**. Plik [render.yaml](render.yaml) konfiguruje serwer Node, który obsługuje grę przeglądarkową i API pod jednym adresem HTTPS. Wdrożenia po kolejnych commitach uruchamiaj ręcznie.
+
+Otwórz adres usługi na dwóch telefonach, wybierz **Online**, utwórz pokój i dołącz kodem na drugim urządzeniu. Po uśpieniu pierwsze wejście może potrwać około minuty. Restart usuwa pokoje z pamięci. Przy większej liczbie graczy sprawdź, czy reverse proxy nie sprawia, że gracze dzielą jeden limit żądań.
+
 ## Android i iOS
 
 Android ma zapisany projekt Capacitor8.5.3: `com.kpok.threefold`, AI/lokalne PvP offline. CI buduje debug APK, APK instrumentacji i niepodpisany release AAB; osobny job testuje zainstalowaną aplikację na emulatorze API35. Dotychczasowe testy web pozostają.
