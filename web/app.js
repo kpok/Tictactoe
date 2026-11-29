@@ -1,14 +1,16 @@
+import { mobileApiOrigin } from './mobile-config.js';
 import { createAds } from './ads.js';
 import { newGame, other, play, validGame } from './engine.js';
 import { LANGUAGES, message, hasMessage, normalizeLanguage, languageFromPreferences, directionFor } from './i18n.js';
-// Native v1 bundles offline play; online requires a separately deployed trusted API.
 const nativeApp=window.Capacitor?.isNativePlatform?.()===true;
+const nativeAds = nativeApp && window.Capacitor?.getPlatform?.() !== 'ios';
+const onlineAvailable = !nativeApp || Boolean(mobileApiOrigin);
 const $ = id => document.getElementById(id);
 let language=languageFromPreferences(navigator.languages || [navigator.language]), mode='ai', difficulty='medium', sound=false, localGame=newGame(), game=localGame;
 let scores={ai:{O:0,X:0},local:{O:0,X:0},online:{O:0,X:0}}, counted=false;
 let session=null, room=null, onlineHealthy=true, busy=false, pollTimer, pollSequence=0, worker=null, generation=0, pendingId=0, aiUnavailable=false;
 let toastTimer, audio, focusMode=false, nativeFocus=false;
-const ads=createAds({native:nativeApp,invoke:(method,data)=>window.Capacitor.nativePromise('ThreefoldAds',method,data)});
+const ads=createAds({native:nativeAds,invoke:(method,data)=>window.Capacitor.nativePromise('ThreefoldAds',method,data)});
 let adsState={mode:'disabled',age:'',privacyOptions:false},adTransition=false,privacyOperation=false;
 const makeRoundId=()=>crypto.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let roundId=makeRoundId();
@@ -26,9 +28,9 @@ try {
     counted=!!(localGame.winner||localGame.draw);
   }
   const stored=JSON.parse(sessionStorage.getItem('threefold.room'));
-  if(!nativeApp && stored && /^[A-Z2-9]{6}$/.test(stored.code) && /^[a-f0-9]{64}$/.test(stored.token) && ['O','X'].includes(stored.seat)) {session=stored;mode='online';}
+  if(onlineAvailable && stored && /^[A-Z2-9]{6}$/.test(stored.code) && /^[a-f0-9]{64}$/.test(stored.token) && ['O','X'].includes(stored.seat)) {session=stored;mode='online';}
 } catch { /* Corrupt or inaccessible storage must not prevent play. */ }
-if(nativeApp){
+if(!onlineAvailable){
   document.querySelector('[data-mode="online"]').hidden=true;
   document.querySelector('.mode-tabs').classList.add('native-modes');
 }
@@ -62,14 +64,14 @@ function translate(){
   document.querySelectorAll('.close-dialog.icon-button').forEach(el=>el.setAttribute('aria-label',t('close')));
   $('board').setAttribute('aria-label',t('board'));document.querySelector('.game-area').setAttribute('aria-label',t('chooseGame'));document.querySelector('.mode-tabs').setAttribute('aria-label',t('mode'));
   $('difficulty').value=difficulty;
-  $('ads-settings').hidden=!nativeApp;
+  $('ads-settings').hidden=!nativeAds;
   $('ads-age').value=adsState.age||'';
   $('ads-status').textContent=t(adsState.mode==='test'?'adsStatusTest':adsState.mode==='live'?'adsStatusLive':'adsStatusOff');
   $('ads-policy-link').hidden=true;
   try{const policy=new URL(adsState.privacyUrl);if(nativeApp&&policy.protocol==='https:'&&!policy.username&&!policy.password){$('ads-policy-link').href=policy.href;$('ads-policy-link').hidden=false;}}catch{/* No configured public policy URL. */}
   $('ads-privacy-options').hidden=!adsState.privacyOptions;
   $('ads-age').disabled=!!adsState.privacyBusy;$('ads-save').disabled=!!adsState.privacyBusy;
-  if(nativeApp)document.querySelector('#privacy-dialog [data-i18n=privacyBody]').textContent=t('adsNativePrivacy');
+  if(nativeAds)document.querySelector('#privacy-dialog [data-i18n=privacyBody]').textContent=t('adsNativePrivacy');
 }
 const markSVG=p=>p==='O'?'<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="23"/></svg>':'<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M13 13L51 51M51 13L13 51"/></svg>';
 function updateFullscreenButton(){
@@ -132,7 +134,7 @@ function render(){
   $('online-banner').hidden=mode!=='online'||!session;$('room-label').textContent=t('room');$('room-code').textContent=session?.code||'';
   $('leave-room').hidden=!session;
   $('connection-note').textContent=mode==='online'?t('onlineConnection'):t('offlineNote');
-  if(nativeApp&&adsState.allowed&&ended)$('restart').querySelector('span').textContent=`${t('newRound')} · ${t('adsLoading').replace('…','')}`;
+  if(nativeAds&&mode!=='online'&&adsState.allowed&&ended)$('restart').querySelector('span').textContent=`${t('newRound')} · ${t('adsLoading').replace('…','')}`;
   if(adTransition)$('restart').querySelector('span').textContent=t('adsLoading');
   $('sound').textContent=sound?'♫':'♪';$('sound').setAttribute('aria-label',t(sound?'soundOn':'soundOff'));$('sound').setAttribute('aria-pressed',String(sound));$('sound').title=t(sound?'soundOn':'soundOff');
 }
@@ -163,7 +165,7 @@ function move(index){
 async function localRestart(confirmActive=true){
   if(adTransition)return;
   if(confirmActive&&localGame.moves&&!localGame.winner&&!localGame.draw&&!window.confirm(t('resetConfirm')))return;
-  if(nativeApp&&(localGame.winner||localGame.draw)){
+  if(nativeAds&&(localGame.winner||localGame.draw)){
     const previous=localGame,expected=generation;adTransition=true;render();
     try{await ads.betweenRounds(roundId);}catch{/* Ads must never prevent the next game. */}finally{adTransition=false;render();}
     if(previous!==localGame||expected!==generation)return;
@@ -172,7 +174,7 @@ async function localRestart(confirmActive=true){
 }
 function setMode(next){
   if(adTransition)return;
-  if(nativeApp&&next==='online')return;
+  if(!onlineAvailable&&next==='online')return;
   if(next===mode){if(next==='online'&&!session)$('online-dialog').showModal();return;}
   cancelAI();clearTimeout(pollTimer);generation++;busy=false;$('create-room').disabled=false;mode=next;aiUnavailable=false;counted=!!(localGame.winner||localGame.draw);
   if(next==='online'){game=room?.game||newGame();counted=false;if(session)poll();else $('online-dialog').showModal();}
@@ -180,9 +182,9 @@ function setMode(next){
   render();
 }
 async function api(path,body,auth=session){
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),7000);
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),nativeApp && !auth ? 75_000 : 7000);
   try{
-    const response=await fetch(`./api/rooms${path}`,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:controller.signal});
+    const response=await fetch(`${nativeApp ? mobileApiOrigin : "."}/api/rooms${path}`,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
     let data;try{data=await response.json();}catch{throw new Error('serviceUnavailable');}
     if(!response.ok)throw new Error(data.error||'networkError');return data;
   }finally{clearTimeout(timeout);}
@@ -204,7 +206,7 @@ async function poll(){
   if(expected===generation&&session===auth&&ticket===pollSequence)pollTimer=setTimeout(poll,onlineHealthy?1000:3000);
 }
 async function enterRoom(joinCode){
-  if(nativeApp)return;
+  if(!onlineAvailable)return;
   if(busy)return;busy=true;$('online-error').textContent='';$('create-room').disabled=true;clearTimeout(pollTimer);const expected=++generation;
   try{
     const data=await api(joinCode?`/${joinCode}/join`:'',{},null);if(expected!==generation)return;
@@ -216,8 +218,9 @@ async function enterRoom(joinCode){
 async function sendRoomAction(action,extra={}){
   if(busy||!session||!room||!onlineHealthy)return;
   const expected=generation,auth=session;busy=true;render();
-  const body={...extra,revision:room.revision,requestId:crypto.randomUUID().replaceAll('-','')};
   try{
+    const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
+    const body={...extra,revision:room.revision,requestId};
     let next;
     try{next=await api(`/${auth.code}/${action}`,body,auth);}
     catch(error){if(!(hasMessage(error.message))&&expected===generation)next=await api(`/${auth.code}/${action}`,body,auth);else throw error;}
@@ -245,7 +248,7 @@ for(const button of document.querySelectorAll('.close-dialog'))button.addEventLi
 $('create-room').addEventListener('click',()=>enterRoom());
 $('join-form').addEventListener('submit',event=>{event.preventDefault();const code=$('join-code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){$('online-error').textContent=t('emptyCode');return;}enterRoom(code);});
 $('leave-room').addEventListener('click',()=>{setMode('local');$('online-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);});
-$('copy-link').addEventListener('click',async()=>{const url=new URL(location.href);url.searchParams.set('room',session.code);try{await navigator.clipboard.writeText(url.href);toast(t('copied'));}catch{toast(t('copyFallback'));}});
+$('copy-link').addEventListener('click',async()=>{const url=new URL(nativeApp ? mobileApiOrigin : location.href);url.searchParams.set('room',session.code);try{await navigator.clipboard.writeText(url.href);toast(t('copied'));}catch{toast(t('copyFallback'));}});
 $('clear-data').addEventListener('click',()=>{if(adTransition||privacyOperation||adsState.privacyBusy)return;if(!confirm(t('clearConfirm')))return;ads.reset();adsState={mode:'disabled',age:'',privacyOptions:false};roundId=makeRoundId();cancelAI();generation++;clearTimeout(pollTimer);try{localStorage.removeItem(storageKey);sessionStorage.removeItem('threefold.room');}catch{/* Storage optional. */}busy=false;$('create-room').disabled=false;session=null;room=null;mode='ai';localGame=newGame();game=localGame;scores={ai:{O:0,X:0},local:{O:0,X:0},online:{O:0,X:0}};counted=false;sound=false;difficulty='medium';$('privacy-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);translate();render();toast(t('dataCleared'));});
 window.addEventListener('online',()=>{if(mode==='online')poll();render();});window.addEventListener('offline',()=>{onlineHealthy=false;render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='online')poll();});
@@ -259,7 +262,7 @@ $('ads-form').addEventListener('submit',async event=>{
 });
 $('ads-privacy-options').addEventListener('click',async()=>{privacyOperation=true;render();$('ads-age').disabled=true;$('ads-save').disabled=true;$('ads-privacy-options').disabled=true;try{await ads.privacy();}finally{privacyOperation=false;await refreshAdsState();$('ads-privacy-options').disabled=false;}});
 translate();render();
-if(nativeApp)refreshAdsState().then(()=>{if(adsState.mode!=='disabled'&&!adsState.age)$('ads-dialog').showModal();});
+if(nativeAds)refreshAdsState().then(()=>{if(adsState.mode!=='disabled'&&!adsState.age)$('ads-dialog').showModal();});
 const invite=new URL(location.href).searchParams.get('room');
 if(!nativeApp&&invite&&/^[A-Z2-9]{6}$/.test(invite)&&(!session||session.code!==invite)){cancelAI();mode='online';$('join-code').value=invite;$('online-dialog').showModal();render();}
 else if(mode==='online'&&session)poll();else scheduleAI();

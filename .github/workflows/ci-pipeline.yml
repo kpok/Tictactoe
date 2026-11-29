@@ -9,6 +9,10 @@ on:
         description: Android versionCode for this verified artifact
         type: string
         default: '1'
+      mobile_api_url:
+        description: HTTPS origin for the mobile room API
+        type: string
+        default: ''
 permissions: {}
 jobs:
   build-and-unit-tests:
@@ -143,6 +147,8 @@ jobs:
       - name: Validate version code
         run: node scripts/android-version.js
       - name: Bundle offline assets and synchronize native project
+        env:
+          THREEFOLD_API_URL: ${{ inputs.mobile_api_url }}
         run: npm run android:sync
       - name: Validate public Internal Testing ad configuration
         run: node scripts/internal-ads.js > "$RUNNER_TEMP/internal-ads.json"

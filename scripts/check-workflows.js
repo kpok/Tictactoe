@@ -34,6 +34,7 @@ export function ownerContext(overrides={}){
 const workflowJobs={
   'ci-pipeline.yml':['android-build','android-emulator-e2e','build-and-unit-tests','playwright','release-upgrade'],
   'deploy.yml':['package'],
+  'ios-build.yml':['ios-build'],
   'repo-diagnostics.yml':['actions-smoke','diagnostics','jekyll-smoke'],
   'google-play-internal.yml':['deploy-render','sign-and-publish','validate','verify']
 };
@@ -43,10 +44,11 @@ export function checkPolicy(workflows,pins){
   let total=0;const groups=new Set();
   for(const [file,w] of Object.entries(workflows)){
     const ci=file==='ci-pipeline.yml';
+    const ios=file==='ios-build.yml';
     assert.deepEqual(w.permissions,{},`${file}: token must default to no permissions`);
     assert.equal(w.concurrency,undefined,`${file}: authorization must precede concurrency`);
-    assert.deepEqual(Object.keys(w.on).sort(),ci?['push','workflow_call','workflow_dispatch']:['workflow_dispatch'],`${file}: unexpected trigger`);
-    if(ci)assert.deepEqual(w.on.push,{branches:['main']});
+    assert.deepEqual(Object.keys(w.on).sort(),ci?['push','workflow_call','workflow_dispatch']:ios?['push','workflow_dispatch']:['workflow_dispatch'],`${file}: unexpected trigger`);
+    if(ci||ios)assert.deepEqual(w.on.push,{branches:ios?['main','mobile-render-ios']:['main']});
     assert.deepEqual(Object.keys(w.jobs).sort(),workflowJobs[file],`${file}: unreviewed job`);
     for(const [name,job] of Object.entries(w.jobs)){
       total++;const label=`${file}/${name}`;
@@ -65,8 +67,9 @@ export function checkPolicy(workflows,pins){
         gate=gate.slice(prefix.length,-suffix.length);
       }
       for(const event_name of ['push','workflow_dispatch']){
-        assert.equal(evaluateGate(gate,ownerContext({event_name})),ci||event_name==='workflow_dispatch',`${label}: trusted event blocked`);
+        assert.equal(evaluateGate(gate,ownerContext({event_name})),ci||ios||event_name==='workflow_dispatch',`${label}: trusted event blocked`);
       }
+      if(ios)assert.equal(evaluateGate(gate,ownerContext({ref:'refs/heads/mobile-render-ios'})),true);
       const denied=[{repository:'attacker/Tictactoe'},{repository:'kpok/other'},{repository_id:'999'},{repository_owner_id:'999'},{actor_id:'999'},{actor:'collaborator'},{triggering_actor:'collaborator'},{actor:'dependabot[bot]',actor_id:'49699333'},{ref:'refs/heads/feature'},{ref:'refs/tags/main'}];
       for(const event_name of ['pull_request','pull_request_target','workflow_run','workflow_call','repository_dispatch','schedule','release','issue_comment'])denied.push({event_name});
       for(const key of Object.keys(ownerContext().github))denied.push({[key]:undefined});
@@ -74,12 +77,12 @@ export function checkPolicy(workflows,pins){
       if(name==='verify'){
         assert.equal(job.uses,'./.github/workflows/ci-pipeline.yml');
         assert.equal(job.needs,'validate');
-        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}'});
+        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}',mobile_api_url:"${{ needs.validate.outputs.mobile_api_url }}"});
         for(const key of ['steps','runs-on','concurrency','environment','env'])assert.equal(job[key],undefined,`${label}: unexpected caller property`);
         continue;
       }
       assert.equal(job.uses,undefined,`${label}: unreviewed reusable job`);
-      assert.equal(job['runs-on'],ci&&name==='playwright'?'ubuntu-24.04':'ubuntu-latest',`${label}: hosted runner required`);
+      assert.equal(job['runs-on'],ios?'macos-26':ci&&name==='playwright'?'ubuntu-24.04':'ubuntu-latest',`${label}: hosted runner required`);
       assert.ok(Number.isInteger(job['timeout-minutes'])&&job['timeout-minutes']>0&&job['timeout-minutes']<=25,`${label}: bounded timeout required`);
       assert.equal(job.concurrency?.['cancel-in-progress'],false,`${label}: no cancellation of trusted work`);
       const group=job.concurrency?.group;
@@ -88,11 +91,11 @@ export function checkPolicy(workflows,pins){
       if(name==='sign-and-publish'){
         assert.deepEqual(job.needs,['verify','deploy-render']);assert.equal(job.environment,'google-play-internal');
       }else if(name==='deploy-render'){
-        assert.equal(job.needs,'verify');assert.equal(job.environment,'render-internal');
+        assert.deepEqual(job.needs,['validate','verify']);assert.equal(job.environment,'render-internal');
         const steps=job.steps.filter(step=>JSON.stringify(step).includes('secrets.'));
         assert.equal(steps.length,1);
         assert.equal(steps[0].run,'node scripts/deploy-render.js');
-        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ vars.THREEFOLD_API_URL }}'});
+        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}'});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);

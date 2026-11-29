@@ -1,6 +1,6 @@
 # Android — build, emulator E2E i Google Play
 
-Projekt `android/` jest zapisany w repo, bez generowania nowego projektu przy każdym CI. Identyfikator **com.kpok.threefold**, nazwa Threefold. Capacitor core/CLI/Android8.5.3 są przypięte w package-lock. Java21, Gradle8.14.3 (sprawdzany SHA256), compile/target SDK36, minSDK24. Nie ma projektu iOS.
+Projekt `android/` jest zapisany w repo, bez generowania nowego projektu przy każdym CI. Identyfikator **com.kpok.threefold**, nazwa Threefold. Capacitor core/CLI/Android8.5.3 są przypięte w package-lock. Java21, Gradle8.14.3 (sprawdzany SHA256), compile/target SDK36, minSDK24. Projekt iOS jest w katalogu `ios/`.
 
 ## Build i testy
 
@@ -33,7 +33,7 @@ Uwaga: skrypt wyłącza sieć emulatora; używać urządzenia testowego. Debug A
 
 ## Zachowanie aplikacji
 
-Pakiet zawiera lokalne HTML/CSS/JS, tłumaczenia i worker AI; działa offline od pierwszego startu. Natywna wersja v1 ma AI i lokalne PvP. Ukrywa tryb online, którego backend nie jest publicznie wdrożony, i nie rejestruje service workera PWA. Wersja web zachowuje online i PWA. Backup aplikacji Android jest wyłączony. Lokalny Gradle domyślnie używa `adsMode=disabled`; release CI dla Google Play Internal Testing jawnie używa `adsMode=test` z oficjalną jednostką testową Google, a debug pozostaje bez reklam. Web nie korzysta z reklam. Szczegóły i warunki dla dzieci: [ADS.md](ADS.md). Brak analityki, płatności i kont.
+Pakiet zawiera lokalne HTML/CSS/JS, tłumaczenia i worker AI; działa offline od pierwszego startu. Natywna wersja v1 ma AI i lokalne PvP. Pokazuje tryb Online, gdy paczka zawiera adres HTTPS API, i nie rejestruje service workera PWA. Wersja web zachowuje online i PWA. Backup aplikacji Android jest wyłączony. Lokalny Gradle domyślnie używa `adsMode=disabled`; release CI dla Google Play Internal Testing jawnie używa `adsMode=test` z oficjalną jednostką testową Google, a debug pozostaje bez reklam. Web nie korzysta z reklam. Szczegóły i warunki dla dzieci: [ADS.md](ADS.md). Brak analityki, płatności i kont.
 
 ## Internal Testing
 
@@ -44,3 +44,12 @@ Brak sekretów/konfiguracji Play blokuje podpisanie/upload, ale nie blokuje norm
 ## Release hardening
 
 CI sprawdza rzeczywisty manifest AAB przez bundletool1.18.3 z kontrolą SHA-256: pakiet, obie wersje, flagi release, backup, cleartext i przejrzane uprawnienia. Test aktualizacji buduje release APK1001/1002 i AAB z jednorazowym kluczem poza repo; certyfikat APK i AAB musi odpowiadać temu kluczowi. Na Android15 instalacja `-r` zachowuje lokalną partię i wybrany język; kolejny ruch musi działać offline. To kontrola aktualnego schematu danych, nie wszystkich historycznych migracji ani podpisu Play. Do publicznych artefaktów trafiają wyłącznie diagnostyka UI/logi, bez klucza i paczek próbnych. Prawdziwy pipeline weryfikuje certyfikat podpisanego AAB względem skonfigurowanego upload key.
+
+
+## Tryb Online na urządzeniach
+
+Ustaw publiczny adres HTTPS Rendera jako zmienną repozytorium `THREEFOLD_API_URL`. W ręcznym wydaniu Androida zaznacz `deploy_render`. Build zostanie przygotowany z adresem API, a workflow wdroży serwer i sprawdzi jego gotowość przed podpisem. Bez adresu paczka działa offline. Zaproszenie otwiera wersję web, a w aplikacji do pokoju można dołączyć po kodzie.
+
+## iOS bez konta Apple
+
+Workflow `iOS · unsigned device archive` synchronizuje Capacitor przez Swift Package Manager i buduje niepodpisane archiwum urządzenia na macOS. Z artefaktu pobierz `Threefold-iOS-unsigned.zip`. Bez podpisu archiwum służy do potwierdzenia przebiegu buildu. Instalacja na iPhonie i TestFlight wymagają podpisanej paczki i konfiguracji Apple. Gdy ustawisz `THREEFOLD_API_URL`, build iOS użyje tego samego API co Android. Pierwsza wersja iOS jest bez reklam.
