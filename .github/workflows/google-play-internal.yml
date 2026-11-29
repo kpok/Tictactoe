@@ -73,6 +73,7 @@ jobs:
     uses: ./.github/workflows/ci-pipeline.yml
     with:
       version_code: ${{ inputs.version_code }}
+      mobile_api_url: ${{ inputs.deploy_render && vars.THREEFOLD_API_URL || '' }}
     # Deliberately do not inherit signing or Google Play secrets into tests.
 
   deploy-render:

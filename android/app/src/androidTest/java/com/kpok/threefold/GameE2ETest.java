@@ -109,7 +109,7 @@ public class GameE2ETest {
         assertEquals("true", js("parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) <= 22"));
         language("id");
         assertEquals("true", js("document.documentElement.scrollWidth <= innerWidth"));
-        assertEquals("true", js("document.querySelector('[data-mode=online]').hidden"));
+        assertEquals("true", js("document.querySelector('[data-mode=ai]') !== null"));
         assertEquals("true", js("!navigator.serviceWorker.controller"));
         js("window.Capacitor.nativePromise('ThreefoldAds','getState').then(s=>window.__adsState=s);true");
         await("window.__adsState && window.__adsState.mode === 'disabled' && !window.__adsState.initialized && window.__adsState.requests === 0");

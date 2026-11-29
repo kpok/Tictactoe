@@ -75,6 +75,27 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
         res.writeHead(200,{'Content-Type':MIME[path.extname(filename)], 'Cache-Control':'no-cache'});
         return res.end(req.method==='HEAD'?undefined:data);
       }
+      const originHeader = req.headers.origin;
+      const nativeOrigin = originHeader === 'https://localhost' || originHeader === 'capacitor://localhost';
+      const roomRoute = /^\/api\/rooms(?:\/[A-Z2-9]{6}(?:\/(?:join|moves|rematch))?)?$/.test(url.pathname);
+      const allowNative = nativeOrigin && roomRoute;
+      if (allowNative) {
+        res.setHeader('Access-Control-Allow-Origin', originHeader);
+        res.setHeader('Vary', 'Origin');
+        if (req.method === 'OPTIONS') {
+          const method = req.headers['access-control-request-method'];
+          const headers = String(req.headers['access-control-request-headers'] || '')
+            .toLowerCase().split(',').map(header => header.trim()).filter(Boolean);
+          if (!['GET', 'POST'].includes(method) || headers.some(header => !['authorization', 'content-type'].includes(header))) {
+            fail(403, 'origin_forbidden');
+          }
+          res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+          res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+          res.setHeader('Access-Control-Max-Age', '600');
+          res.writeHead(204);
+          return res.end();
+        }
+      }
       expire();
       const ip=req.socket.remoteAddress || 'unknown';
       let bucket=buckets.get(ip);
@@ -83,12 +104,12 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
         bucket={count:0,until:now()+rateWindowMs}; buckets.set(ip,bucket);
       }
       if(++bucket.count>rateLimit) {res.setHeader('Retry-After',Math.max(1,Math.ceil((bucket.until-now())/1000)));fail(429,'rate_limited');}
-      if(req.headers.origin) {
+      if(req.headers.origin && !allowNative) {
         let origin; try {origin=new URL(req.headers.origin);} catch {fail(403,'origin_forbidden');}
         if(!['http:','https:'].includes(origin.protocol) || origin.host!==req.headers.host) fail(403,'origin_forbidden');
       }
       if(req.method==='POST') {
-        if(req.headers['sec-fetch-site']==='cross-site') fail(403,'origin_forbidden');
+        if(!allowNative && req.headers['sec-fetch-site']==='cross-site') fail(403,'origin_forbidden');
       }
       if(url.pathname==='/api/rooms' && req.method==='POST') {
         const body=await jsonBody(req);if(Object.keys(body).length) fail(400,'invalid_body');

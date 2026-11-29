@@ -74,7 +74,7 @@ export function checkPolicy(workflows,pins){
       if(name==='verify'){
         assert.equal(job.uses,'./.github/workflows/ci-pipeline.yml');
         assert.equal(job.needs,'validate');
-        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}'});
+        assert.deepEqual(job.with,{version_code:'${{ inputs.version_code }}',mobile_api_url:"${{ inputs.deploy_render && vars.THREEFOLD_API_URL || '' }}"});
         for(const key of ['steps','runs-on','concurrency','environment','env'])assert.equal(job[key],undefined,`${label}: unexpected caller property`);
         continue;
       }

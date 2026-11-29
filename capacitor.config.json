@@ -1,5 +1,10 @@
 {
   "appId": "com.kpok.threefold",
   "appName": "Threefold",
-  "webDir": "dist"
+  "webDir": "dist",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  }
 }
