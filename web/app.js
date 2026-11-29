@@ -218,8 +218,9 @@ async function enterRoom(joinCode){
 async function sendRoomAction(action,extra={}){
   if(busy||!session||!room||!onlineHealthy)return;
   const expected=generation,auth=session;busy=true;render();
-  const body={...extra,revision:room.revision,requestId:crypto.randomUUID().replaceAll('-','')};
   try{
+    const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
+    const body={...extra,revision:room.revision,requestId};
     let next;
     try{next=await api(`/${auth.code}/${action}`,body,auth);}
     catch(error){if(!(hasMessage(error.message))&&expected===generation)next=await api(`/${auth.code}/${action}`,body,auth);else throw error;}

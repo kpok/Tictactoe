@@ -104,12 +104,13 @@ public class GameE2ETest {
         assertEquals("true", js("document.querySelectorAll('#board button')[4].dataset.mark === 'O'"));
     }
 
-    @Test public void translationsFitAndUnavailableOnlineIsHidden() throws Exception {
+    @Test public void translationsFitAndOnlineVisibilityMatchesConfiguration() throws Exception {
         language("tl");
         assertEquals("true", js("parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) <= 22"));
         language("id");
         assertEquals("true", js("document.documentElement.scrollWidth <= innerWidth"));
-        assertEquals("true", js("document.querySelector('[data-mode=ai]') !== null"));
+        js("import('./mobile-config.js').then(config => window.__onlineConfigured = Boolean(config.mobileApiOrigin));true");
+        await("typeof window.__onlineConfigured === 'boolean' && document.querySelector('[data-mode=online]').hidden === !window.__onlineConfigured");
         assertEquals("true", js("!navigator.serviceWorker.controller"));
         js("window.Capacitor.nativePromise('ThreefoldAds','getState').then(s=>window.__adsState=s);true");
         await("window.__adsState && window.__adsState.mode === 'disabled' && !window.__adsState.initialized && window.__adsState.requests === 0");

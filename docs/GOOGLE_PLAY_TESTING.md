@@ -240,4 +240,4 @@ Nie odczytano Twoich sekretów, nie sprawdzono zawartości Twojego konta Play, n
 
 Utwórz usługę z `render.yaml` w planie Free. W GitHub utwórz środowisko `render-internal` ograniczone do `main` i dodaj w nim sekret `RENDER_API_KEY` oraz zmienne `RENDER_SERVICE_ID` i `THREEFOLD_API_URL` (adres HTTPS usługi, bez ścieżki). W tym samym workflow wybierz `deploy_render=true`. CI zweryfikuje commit i zbuduje AAB, następnie wdroży ten sam commit serwera i sprawdzi `/health` przed podpisaniem i opcjonalnym uploadem przy `publish=true`. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
 
-Przy `deploy_render=false` działa dotychczasowa ścieżka. Jeśli chcesz wykonać tylko testy bez sekretów, uruchom `Build and test`. Ta konfiguracja wdraża API oraz grę web. Włączenie Online w natywnym Androidzie i skonfigurowanie adresu API w paczce to osobna zmiana.
+Przy `deploy_render=false` działa dotychczasowa ścieżka. Jeśli chcesz wykonać tylko testy bez sekretów, uruchom `Build and test`. Ta konfiguracja wdraża API oraz grę web. Ustaw też repozytoryjną zmienną `THREEFOLD_API_URL` na ten sam adres, aby build Androida mógł połączyć się z API.

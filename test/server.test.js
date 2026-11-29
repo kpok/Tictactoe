@@ -97,3 +97,29 @@ test('chunked requests cannot bypass body size limits',async t=>{
   });
   assert.equal(status,413);
 });
+
+test('Capacitor origins can join the same room and retain token checks', async t => {
+  const { call } = await setup(t);
+  const android = { Origin: 'https://localhost', 'Sec-Fetch-Site': 'cross-site' };
+  const ios = { Origin: 'capacitor://localhost', 'Sec-Fetch-Site': 'cross-site' };
+  const preflight = await call('/api/rooms', { method: 'OPTIONS', headers: {
+    ...android, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+  } });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.response.headers.get('access-control-allow-origin'), android.Origin);
+  const host = await call('/api/rooms', { method: 'POST', body: {}, headers: android });
+  assert.equal(host.status, 201);
+  const room = `/api/rooms/${host.data.code}`;
+  const guest = await call(room + '/join', { method: 'POST', body: {}, headers: ios });
+  assert.equal(guest.status, 200);
+  const move = await call(room + '/moves', { method: 'POST', token: host.data.token, headers: android,
+    body: { index: 4, revision: guest.data.room.revision, requestId: 'native-move-1' } });
+  assert.equal(move.status, 200);
+  const view = await call(room, { token: guest.data.token, headers: ios });
+  assert.equal(view.response.headers.get('access-control-allow-origin'), ios.Origin);
+  assert.equal(view.data.game.board[4], 'O');
+  assert.equal((await call(room, { headers: ios })).status, 401);
+  const foreign = await call(room, { token: guest.data.token, headers: { Origin: 'https://localhost.example' } });
+  assert.equal(foreign.status, 403);
+  assert.equal(foreign.response.headers.get('access-control-allow-origin'), null);
+});
