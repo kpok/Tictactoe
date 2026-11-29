@@ -6,6 +6,8 @@ Cel: instalacja gry przez Google Play przez wybranych testerów, **bez wydania p
 
 Najprostsza droga: **A–F: pierwsza paczka ręcznie**, potem opcjonalnie **G: kolejne wydania z GitHub Actions**. Ta instrukcja niczego sama nie uruchamia, nie tworzy kluczy i nie publikuje.
 
+**Pierwszy test z grą online:** wykonaj A–C, potem [konfigurację Render Free](#render-free-dla-gry-online), następnie D–F. Dla iPhone’a użyj [instrukcji TestFlight](APPLE_TESTFLIGHT.md).
+
 ## 0. Co może być publiczne, a czego nie udostępniać
 
 | Element | Gdzie go trzymać | Czy może trafić do repo/issue/logu? |
@@ -22,7 +24,7 @@ Najprostsza droga: **A–F: pierwsza paczka ręcznie**, potem opcjonalnie **G: k
 | APK/AAB i logi/artefakty tego repo | GitHub Actions | **Traktuj jako publicznie dostępne**; nie mogą zawierać sekretów |
 | E-maile testerów, dokumenty tożsamości, dane rozliczeń | Play Console / prywatnie | **Nie** |
 
-Nie wklejaj sekretów do czatu, commit message, README, issues, PR, screenshotów, `workflow_dispatch` inputs, YAML ani poleceń z jawnymi hasłami. GitHub maskuje część sekretów, ale to nie gwarantuje ochrony po przekształceniu, podziale czy zapisaniu w artefakcie. Retencja artefaktu 3 dni nie czyni go prywatnym.
+Nie wklejaj sekretów do czatu, commit message, README, issues, PR, screenshotów, `workflow_dispatch` inputs, YAML ani poleceń z jawnymi hasłami. GitHub maskuje część sekretów, ale to nie gwarantuje ochrony po przekształceniu, podziale czy zapisaniu w artefakcie. Retencja artefaktu 1 dzień nie czyni go prywatnym.
 
 `.gitignore` blokuje część typowych nazw, ale nie zastępuje kontroli: plik `credentials.json` o innej nazwie może zostać dodany. Ignorowanie nie usuwa pliku, który już był śledzony. Wszystkie klucze twórz **poza folderem repo**. Nie kopiuj kluczy z `daily_logic`.
 
@@ -109,10 +111,11 @@ Na Linux/macOS również użyj `keytool` w prywatnym folderze poza repo. Jeżeli
 | Pole | Pierwsza próba |
 |---|---|
 | `version_code` | `1`, **wyłącznie jeśli nigdy nie wysłałeś paczki z tym lub wyższym kodem** |
+| `deploy_render` | **true** dla gry online po konfiguracji Rendera. **false** dla paczki offline. |
 | `publish` | **false / niezaznaczone** |
 | `release_status` | **draft** |
 
-4. Uruchom. Przebieg ma przejść: walidacja → pełne CI dla tego samego SHA (Node, Playwright, build Androida, emulator, walidacja release i aktualizacji) → `sign-and-publish`. Sekrety trafiają tylko do ostatniego joba w chronionym środowisku; reusable CI ich nie dziedziczy.
+4. Uruchom. Przebieg ma przejść: walidacja → pełne CI dla tego samego SHA (Node, Playwright, build Androida, emulator, walidacja release i aktualizacji) → opcjonalny deploy na Render i kontrola `/health` → `sign-and-publish`. Klucz Rendera i dane podpisu trafiają do oddzielnych zadań i środowisk.
 5. Jeżeli pojawi się **Review deployments**, sprawdź commit i wyniki, potem zatwierdź `google-play-internal`. Nie zatwierdzaj niespodziewanego uruchomienia.
 6. Z zielonego runu pobierz artefakt **`threefold-signed-aab-1`** (numer odpowiada wejściu). Rozpakuj ZIP **poza repo**. W środku jest **`threefold.aab`**.
 7. Do Play nie wysyłaj `app-debug.apk`, instrumentation APK ani `app-release-unsigned.aab`. Podpisany plik jest właściwym artefaktem.
@@ -128,7 +131,7 @@ Pipeline dodatkowo odczytuje manifest rzeczywistego AAB i sprawdza certyfikat po
 
 Pipeline sprawdza SHA źródeł i hash **niepodpisanego** artefaktu przed podpisaniem. Podpisanie zmienia plik, więc hash końcowego AAB nie będzie równy hash niepodpisanego AAB.
 
-**Zatrzymanie kontrolne:** na tym etapie nic nie zostało wysłane do Google Play. Nazwa joba `sign-and-publish` nie oznacza uploadu, gdy `publish=false`. Podpisany AAB jest jednak publicznym artefaktem GitHuba (retencja3 dni).
+**Zatrzymanie kontrolne:** na tym etapie nic nie zostało wysłane do Google Play. Nazwa joba `sign-and-publish` nie oznacza uploadu, gdy `publish=false`. Podpisany AAB jest jednak publicznym artefaktem GitHuba (retencja 1 dzień).
 
 ## E. Pierwszy upload ręcznie, tylko Internal Testing
 
@@ -149,7 +152,7 @@ Pierwszy ręczny upload rejestruje pakiet dla używanej przez nas akcji API. Nie
 3. Tester otwiera link, będąc zalogowany na **konto dodane do listy**, akceptuje udział i przechodzi do instalacji przez Google Play. Sam link nie zastępuje przypisania konta do testu. Publikacja/link mogą wymagać czasu na przetworzenie.
 4. Jeśli wcześniej masz debug APK z GitHuba z tym samym pakietem, instalacja wersji Play może kolidować z innym podpisem. Zapisz potrzebne wyniki gry i odinstaluj debugową wersję przed instalacją Play — odinstalowanie usuwa lokalne dane.
 5. Sprawdź pierwszy start, AI, lokalne PvP, limit3 znaków/FIFO, języki, zapis/wznowienie po zamknięciu aplikacji, Wstecz i układ ekranu. Włącz tryb samolotowy i sprawdź lokalną grę. Przy kolejnym wydaniu sprawdź aktualizację **bez odinstalowania** i zachowanie danych.
-6. W „Reklamy i wiek” potwierdź status „Reklamy testowe”. Reklama może się nie załadować lub nie wypełnić, co nie blokuje gry. Dla osób poniżej 18 lat i o nieznanym wieku potwierdź brak żądań reklam, zgodnie z bramką Families. Gra online nie jest dostępna w natywnym v1; backend online i iOS są osobnym etapem.
+6. W „Reklamy i wiek” potwierdź status „Reklamy testowe”. Reklama może się nie załadować lub nie wypełnić, co nie blokuje gry. Dla osób poniżej 18 lat i o nieznanym wieku potwierdź brak żądań reklam, zgodnie z bramką Families. Jeśli paczka była budowana z `deploy_render=true`, włącz **Online** i rozegraj mecz z drugim telefonem lub przeglądarką, dołączając po kodzie.
 
 ## G. Opcjonalnie: kolejne wydania automatycznie przez API
 
@@ -236,8 +239,19 @@ Instrukcja odzwierciedla kod pipeline’u i oficjalne źródła sprawdzone 2026-
 
 Nie odczytano Twoich sekretów, nie sprawdzono zawartości Twojego konta Play, nie wygenerowano klucza i nie wykonano podpisania/uploadu w ramach przygotowania instrukcji. Gotowy workflow nie jest dowodem udanego wydania. Rzeczywisty wynik wymaga wykonania powyższych kroków przez właściciela.
 
-## Opcjonalne wdrożenie serwera przed wydaniem Internal Testing
+## Render Free dla gry online
 
-Utwórz usługę z `render.yaml` w planie Free. W GitHub utwórz środowisko `render-internal` ograniczone do `main` i dodaj w nim sekret `RENDER_API_KEY` oraz zmienną `RENDER_SERVICE_ID`. Na poziomie repozytorium dodaj `THREEFOLD_API_URL` (adres HTTPS usługi, bez ścieżki). W tym samym workflow wybierz `deploy_render=true`. CI zweryfikuje commit i zbuduje AAB, następnie wdroży ten sam commit serwera i sprawdzi `/health` przed podpisaniem i opcjonalnym uploadem przy `publish=true`. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
+1. Zaloguj się na [Render Dashboard](https://dashboard.render.com/). Wybierz **New → Blueprint**, połącz konto GitHub, wybierz `kpok/Tictactoe` i gałąź `main`. Render odczyta `render.yaml`. Przed zatwierdzeniem sprawdź, czy widzisz jedną usługę Web Service `threefold` na planie **Free**, w regionie Frankfurt, z wyłączonym Auto-Deploy. Zatwierdzenie tworzy usługę i uruchamia pierwszy deploy. [Dokumentacja Blueprint](https://render.com/docs/infrastructure-as-code).
+2. Gdy usługa będzie **Live**, skopiuj jej adres HTTPS z nagłówka panelu, np. `https://twoja-usluga.onrender.com`. Otwórz ten adres oraz `/health`, gdzie odpowiedź powinna zawierać `{"ok":true}`. W panelu usługi skopiuj też **Service ID** zaczynające się od `srv-`. Zobaczysz je również w adresie dashboardu tej usługi.
+3. W Render **Account Settings → API Keys** wybierz **Create API key** i nadaj kluczowi nazwę, np. `threefold-github-actions`. W GitHub użyj dokładnych nazw z tabeli. [Dokumentacja kluczy Render](https://render.com/docs/api-keys).
 
-Przy `deploy_render=false` działa dotychczasowa ścieżka. Jeśli chcesz wykonać tylko testy bez sekretów, uruchom `Build and test`. Ta konfiguracja wdraża API oraz grę web.
+| Nazwa | Miejsce w GitHub | Wartość |
+|---|---|---|
+| `RENDER_API_KEY` | **Settings → Environments → render-internal → Environment secrets** | Klucz API Rendera |
+| `RENDER_SERVICE_ID` | **render-internal → Environment variables** | Identyfikator `srv-…` |
+| `THREEFOLD_API_URL` | **Settings → Secrets and variables → Actions → Variables → Repository variables** | Publiczny adres HTTPS, bez `/health` ani innej ścieżki |
+
+W środowisku `render-internal` ustaw **Deployment branches and tags → Selected branches and tags** i dodaj gałąź `main`. Dane podpisu Androida i opcjonalny `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` nadal dodajesz do `google-play-internal` według B–C i G. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
+
+4. W [Google Play · Internal Testing](https://github.com/kpok/Tictactoe/actions/workflows/google-play-internal.yml) kliknij **Run workflow** na `main` z `deploy_render=true`, `publish=false` i wolnym `version_code`. Workflow zapisze ten sam adres dla AAB i Rendera, zbuduje paczkę, wdroży dokładny commit i sprawdzi jego status oraz `/health`. Potem podpisze AAB. Pobierz artefakt i wykonaj ręczny upload z sekcji E. Kolejne wydania możesz wysyłać automatycznie według G.
+5. Na pierwszym telefonie zainstaluj build z Google Play, wybierz **Online** i utwórz pokój. Na drugim urządzeniu otwórz grę pod adresem Rendera albo zainstaluj tę samą wersję i dołącz po kodzie. Sprawdź ruchy w obie strony i wznowienie po utracie połączenia. Render Free może potrzebować około minuty na wybudzenie. Restart serwera usuwa pokoje. [Limity Render Free](https://render.com/docs/free).

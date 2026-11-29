@@ -52,4 +52,6 @@ Ustaw publiczny adres HTTPS Rendera jako zmienną repozytorium `THREEFOLD_API_UR
 
 ## iOS bez konta Apple
 
+[Instrukcja podpisu i TestFlight](APPLE_TESTFLIGHT.md).
+
 Workflow `iOS · unsigned device archive` synchronizuje Capacitor przez Swift Package Manager i buduje niepodpisane archiwum urządzenia na macOS. Z artefaktu pobierz `Threefold-iOS-unsigned.zip`. Bez podpisu archiwum służy do potwierdzenia przebiegu buildu. Instalacja na iPhonie i TestFlight wymagają podpisanej paczki i konfiguracji Apple. Gdy ustawisz `THREEFOLD_API_URL`, build iOS użyje tego samego API co Android. Pierwsza wersja iOS jest bez reklam.
