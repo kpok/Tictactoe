@@ -124,6 +124,7 @@ jobs:
           node-version: 24
       - name: Deploy verified commit to Render
         env:
+          CHAT_CONFIG_READ_TOKEN: ${{ secrets.CHAT_CONFIG_READ_TOKEN }}
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
           THREEFOLD_API_URL: ${{ needs.validate.outputs.mobile_api_url }}

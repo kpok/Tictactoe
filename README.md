@@ -115,10 +115,12 @@ Workflowy są ograniczone do właściciela `kpok` na `main`. Wymagane ustawienia
 
 ### Online chat moderation
 
-Set `CHAT_BLOCKED_TERMS` on the Render **server** to the full JSON content of
-`moderation/blocked-terms.json` from the private `tictactoe-conf` repository.
-Use a single-line JSON value and restart the service after updating it. The
-server reads the rules at startup. A missing, invalid, or empty configuration
+The manual Render deployment in GitHub Actions reads
+`moderation/blocked-terms.json` from the private `tictactoe-conf` repository and
+sets `CHAT_BLOCKED_TERMS` on the Render service. See the
+[deployment setup](docs/GOOGLE_PLAY_TESTING.md#1-render-free) for credentials.
+For a manual update in the Render dashboard, use the full JSON as the value
+and redeploy the service. The server reads the rules at startup. A missing, invalid, or empty configuration
 disables chat and custom nicknames. Online rooms still work with default names.
 
 The server checks every configured language. It matches whole words and
