@@ -289,7 +289,7 @@ async function connectChat(auth) {
     if (chatStream === controller) {
       chatStream = undefined;
       chatConnected = false;
-      if (session === auth && room?.joined && !room.opponentLeft && !chatMuted) {
+      if (session === auth && room?.joined && room.chatEnabled !== false && !room.opponentLeft && !chatMuted) {
         chatRetry = setTimeout(() => { chatRetry = undefined; renderChat(); }, Math.max(3000, rateLimitDelay()));
       }
       renderChat();
@@ -299,7 +299,7 @@ async function connectChat(auth) {
 
 function renderChat() {
   const panel = $('room-chat');
-  const available = mode === 'online' && session && room?.joined && !room.opponentLeft;
+  const available = mode === 'online' && session && room?.joined && room.chatEnabled !== false && !room.opponentLeft;
   panel.hidden = !available;
   $('chat-mute').setAttribute('aria-pressed', String(chatMuted));
   $('chat-mute').textContent = t(chatMuted ? 'chatUnmute' : 'chatMute');
@@ -434,7 +434,8 @@ $('chat-form').addEventListener('submit',async event=>{
     if (input.value.trim() === text) input.value = '';
   } catch (error) {
     if (session === auth && !chatMuted) $('chat-status').textContent = t(
-      error.message === 'chat_slow_down' ? 'chatSlowDown' :
+      error.message === 'chat_blocked' ? 'chat_blocked' :
+        error.message === 'chat_slow_down' ? 'chatSlowDown' :
         error.message === 'rate_limited' ? 'roomRateLimited' : 'chatUnavailable');
   } finally {
     if (session === auth) {

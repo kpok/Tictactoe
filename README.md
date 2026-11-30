@@ -112,3 +112,18 @@ Szczegóły: [Android/build/E2E](docs/MOBILE.md), [jednorazowa konfiguracja Rend
 - [Analiza pierwotnego stanu](docs/ANALYSIS-2026-10-25.md).
 
 Workflowy są ograniczone do właściciela `kpok` na `main`. Wymagane ustawienia administracyjne dla forków, Pages i Google Play: [instrukcja bezpieczeństwa Actions](docs/WORKFLOW_SECURITY_PL.md).
+
+### Online chat moderation
+
+Set `CHAT_BLOCKED_TERMS` on the Render **server** to the full JSON content of
+`moderation/blocked-terms.json` from the private `tictactoe-conf` repository.
+Use a single-line JSON value and restart the service after updating it. The
+server reads the rules at startup. A missing, invalid, or empty configuration
+disables chat and custom nicknames. Online rooms still work with default names.
+
+The server checks every configured language. It matches whole words and
+consecutive word sequences, ignoring case, Latin accents, and punctuation
+between words. Single-token Chinese and Japanese rules can match within a run
+of characters without spaces. The filter does not use fuzzy matching or
+infer intent. Rejected content is not relayed, and the server does not
+persist chat messages or log them as part of moderation.

@@ -3,6 +3,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { loadModeration } from './moderation.js';
 import { newGame, other, play } from '../web/engine.js';
 
 const WEB_ROOT = fileURLToPath(new URL('../web/', import.meta.url));
@@ -23,16 +24,17 @@ async function jsonBody(req) {
   const declared=Number(req.headers['content-length']);
   if (declared>2048) { req.resume(); fail(413,'body_too_large'); }
   const body=await new Promise((resolve,reject)=>{
-    let text='',size=0,settled=false;
+    const chunks=[];
+    let size=0,settled=false;
     req.on('data',chunk=>{
       size+=chunk.length;
       if(size>2048) {
         if(!settled) {settled=true;reject(new HttpError(413,'body_too_large'));}
         return;
       }
-      if(!settled) text+=chunk.toString('utf8');
+      if(!settled) chunks.push(chunk);
     });
-    req.on('end',()=>{if(!settled){settled=true;resolve(text);}});
+    req.on('end',()=>{if(!settled){settled=true;resolve(Buffer.concat(chunks).toString('utf8'));}});
     req.on('error',()=>{if(!settled){settled=true;reject(new HttpError(400,'invalid_body'));}});
     req.on('aborted',()=>{if(!settled){settled=true;reject(new HttpError(400,'invalid_body'));}});
   });
@@ -42,14 +44,15 @@ async function jsonBody(req) {
 
 /** Single-process authoritative room service. All mutations run synchronously after body parsing. */
 export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
-  rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT }={}) {
+  rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS }={}) {
+  const moderation=loadModeration(blockedTerms);
   const rooms=new Map(), buckets=new Map();
   const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
   function snapshot(room) {
     const remainingMs = expiresAt(room) - now();
     const idleWarningMinutes = remainingMs <= 5*60*1000 ? Math.max(1, Math.ceil(remainingMs / 60_000)) : null;
     return { code:room.code, game:room.game, revision:room.revision, joined:!!(room.tokens.O && room.tokens.X),
-      rematch:{...room.rematch}, idleWarningMinutes, names:{...room.names}, opponentLeft:room.opponentLeft };
+      rematch:{...room.rematch}, idleWarningMinutes, chatEnabled:!!moderation, names:{...room.names}, opponentLeft:room.opponentLeft };
   }
   function removeRoom(code, room) {
     rooms.delete(code);
@@ -62,7 +65,10 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
     if (typeof body.name !== 'string' || body.name.length > 24 || /[\p{C}]/u.test(body.name)) {
       fail(400, 'invalid_body');
     }
-    return body.name.trim();
+    const name=body.name.trim();
+    if (name && !moderation) fail(503, 'moderation_unavailable');
+    if (name && moderation.blocks(name)) fail(422, 'name_blocked');
+    return name;
   }
   const expire=()=>{
     const time=now();
@@ -181,6 +187,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
       }
       if(action==='chat'){
         if(room.opponentLeft) fail(409,'room_not_found');
+        if(!moderation) fail(503,'moderation_unavailable');
         if(req.method==='GET'){
           const previous=room.streams.get(seat);
           room.streams.set(seat,res);
@@ -198,6 +205,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
             !body.text.trim() || body.text.length>240 || /[\p{C}]/u.test(body.text)) fail(400,'invalid_body');
         const time=now();
         if(time-(room.lastChat.get(seat)??-Infinity)<1500) fail(409,'chat_slow_down');
+        if(moderation.blocks(body.text)) fail(422,'chat_blocked');
         const peer=room.streams.get(other(seat));
         if(!peer || peer.destroyed || peer.writableEnded || peer.writableLength>1024) fail(409,'chat_unavailable');
         room.lastChat.set(seat,time);

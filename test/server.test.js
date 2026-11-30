@@ -147,10 +147,35 @@ test('room warns after ten minutes, ignores polling and resets after a real move
   assert.equal((await poll(guest.token)).status, 404);
 });
 
+const blockedTerms = JSON.stringify({
+  schemaVersion: 1,
+  version: 'test',
+  matching: { mode: 'exact', fuzzy: false },
+  languages: { pl: ['żółtybot'], en: ['purple robot'], ja: ['架空語'] },
+});
+
+test('unconfigured or invalid moderation disables chat and custom names while rooms remain available', async t => {
+  for (const blockedTerms of ['', '{broken']) {
+    const { call, create, join } = await setup(t, { blockedTerms });
+    assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest' } })).data.error,
+      'moderation_unavailable');
+    const host = await create();
+    const guest = await join(host.code);
+    assert.equal(guest.room.chatEnabled, false);
+    const path = `/api/rooms/${host.code}/chat`;
+    assert.equal((await call(path, { token: host.token })).status, 503);
+    assert.equal((await call(path, { method: 'POST', token: host.token, body: { text: 'Hello' } })).status, 503);
+  }
+});
+
 test('private chat sends live only and leaving removes the room after the last player', async t => {
-  const {base,call}=await setup(t);
+  const {base,call}=await setup(t, { blockedTerms });
+  const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT' } });
+  assert.equal(rejected.status, 422);
+  assert.deepEqual(rejected.data, { error: 'name_blocked' });
   const a=(await call('/api/rooms',{method:'POST',body:{name:'Karol'}})).data;
   const path=`/api/rooms/${a.code}`;
+  assert.equal((await call(path+'/join', {method:'POST', body:{name:'purple-robot'}})).data.error, 'name_blocked');
   const b=(await call(path+'/join',{method:'POST',body:{name:'Guest'}})).data;
   assert.deepEqual(b.room.names,{O:'Karol',X:'Guest'});
   const post=(suffix,who,body={})=>call(path+suffix,{method:'POST',token:who.token,body});
@@ -161,8 +186,13 @@ test('private chat sends live only and leaving removes the room after the last p
   const reader=stream.body.getReader();
   try {
     assert.equal(new TextDecoder().decode((await reader.read()).value),'\n');
-    assert.equal((await post('/chat',a,{text:'Hi'})).status,200);
-    assert.deepEqual(JSON.parse(new TextDecoder().decode((await reader.read()).value)),{text:'Hi'});
+    for (const text of ['ZOLTYBOT', 'a purple, ROBOT!', 'これは架空語です']) {
+      const result = await post('/chat', a, { text });
+      assert.equal(result.status, 422);
+      assert.deepEqual(result.data, { error: 'chat_blocked' });
+    }
+    assert.equal((await post('/chat',a,{text:'Hi purple robots'})).status,200);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode((await reader.read()).value)),{text:'Hi purple robots'});
     assert.equal((await post('/chat',a,{text:'again'})).data.error,'chat_slow_down');
     assert.equal((await post('/leave',a)).status,200);
     assert.equal((await reader.read()).done,true);
