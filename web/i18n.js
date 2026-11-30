@@ -55,12 +55,22 @@ export function languageFromPreferences(preferences = []) {
 const roomConnectionMessages = {
   en: {
     roomRateLimited: 'Too many requests. Try again in a moment.',
+    closeOnlineRoom: 'Leave game',
+    leaveRoomConfirm: 'Leave the game and close the room for both players?',
+    leaveRoomFailed: 'Could not close the room. Check your connection and try again.',
+    roomClosed: 'You closed the room.',
+    roomEnded: 'The room was closed or expired.',
     roomConnecting: 'Connecting to the game server…',
     roomServerStarting: 'Waiting for the server. It may be starting up. This can take about a minute.',
     roomConnectionTimeout: 'The server did not respond. Check your connection and try again.',
   },
   pl: {
     roomRateLimited: 'Zbyt wiele żądań do serwera. Spróbuj ponownie za chwilę.',
+    closeOnlineRoom: 'Wyjdź z gry',
+    leaveRoomConfirm: 'Wyjść z gry i zamknąć pokój dla obu graczy?',
+    leaveRoomFailed: 'Nie udało się zamknąć pokoju. Sprawdź połączenie i spróbuj ponownie.',
+    roomClosed: 'Pokój został zamknięty.',
+    roomEnded: 'Pokój został zamknięty lub wygasł.',
     roomConnecting: 'Łączenie z serwerem gry…',
     roomServerStarting: 'Czekamy na serwer. Może się właśnie uruchamiać. To może potrwać około minuty.',
     roomConnectionTimeout: 'Serwer nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.',

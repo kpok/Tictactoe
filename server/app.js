@@ -77,7 +77,7 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
       }
       const originHeader = req.headers.origin;
       const nativeOrigin = originHeader === 'https://localhost' || originHeader === 'capacitor://localhost';
-      const roomRoute = /^\/api\/rooms(?:\/[A-Z2-9]{6}(?:\/(?:join|moves|rematch))?)?$/.test(url.pathname);
+      const roomRoute = /^\/api\/rooms(?:\/[A-Z2-9]{6}(?:\/(?:join|moves|rematch|leave))?)?$/.test(url.pathname);
       const allowNative = nativeOrigin && roomRoute;
       if (allowNative) {
         res.setHeader('Access-Control-Allow-Origin', originHeader);
@@ -121,7 +121,7 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
         rooms.set(roomCode,room);
         return send(res,201,{code:roomCode,token:room.tokens.O,seat:'O',room:snapshot(room)});
       }
-      const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})(?:\/(join|moves|rematch))?$/);
+      const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})(?:\/(join|moves|rematch|leave))?$/);
       if(!match) fail(404,'not_found');
       const [,roomCode,action]=match;
       let body;
@@ -138,6 +138,11 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
       const bearer=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
       const seat=secureEquals(bearer,room.tokens.O)?'O':room.tokens.X&&secureEquals(bearer,room.tokens.X)?'X':null;
       if(!seat) fail(401,'unauthorized');
+      if(action==='leave' && req.method==='POST') {
+        if(Object.keys(body).length) fail(400,'invalid_body');
+        rooms.delete(roomCode);
+        return send(res,200,{ok:true});
+      }
       if(!action && req.method==='GET') {room.updatedAt=now();return send(res,200,snapshot(room));}
       if(req.method!=='POST' || !['moves','rematch'].includes(action)) fail(405,'method_not_allowed');
       const allowed=action==='moves'?['index','revision','requestId']:['revision','requestId'];

@@ -151,7 +151,7 @@ function render(){
   $('restart').disabled=adTransition||mode==='online'&&(!session||!room?.joined||!ended||hasVoted||busy||!onlineHealthy);
   if(mode==='online'&&ended&&room?.rematch[other(session?.seat||'O')])$('result-detail').textContent=t('rematchInvite');
   $('online-banner').hidden=mode!=='online'||!session;$('room-label').textContent=t('room');$('room-code').textContent=session?.code||'';
-  $('leave-room').hidden=!session;
+  $('leave-room').disabled=busy||Boolean(rateLimitDelay());
   $('connection-note').textContent=mode==='online'?t('onlineConnection'):t('offlineNote');
   if(nativeAds&&mode!=='online'&&adsState.allowed&&ended)$('restart').querySelector('span').textContent=`${t('newRound')} · ${t('adsLoading').replace('…','')}`;
   if(adTransition)$('restart').querySelector('span').textContent=t('adsLoading');
@@ -230,7 +230,11 @@ async function poll(){
   const expected=generation,auth=session,ticket=++pollSequence;
   try{const next=await api(`/${auth.code}`,undefined,auth);if(expected!==generation||session!==auth||ticket!==pollSequence)return;acceptRoom(next);}
   catch(error){if(expected!==generation||session!==auth||ticket!==pollSequence)return;onlineHealthy=false;render();
-    if(['room_not_found','unauthorized'].includes(error.message)){toast(t(error.message));$('online-error').textContent=t(error.message);session=null;room=null;saveSession();render();return;}
+    if(['room_not_found','unauthorized'].includes(error.message)){
+      setMode('local');
+      toast(t(error.message==='room_not_found'?'roomEnded':error.message));
+      return;
+    }
   }
   if(expected===generation&&session===auth&&ticket===pollSequence)pollTimer=setTimeout(poll,Math.max(rateLimitDelay(),onlineHealthy?1000:3000));
 }
@@ -291,7 +295,24 @@ $('online-manage').addEventListener('click',()=>$('online-dialog').showModal());
 for(const button of document.querySelectorAll('.close-dialog'))button.addEventListener('click',()=>button.closest('dialog').close());
 $('create-room').addEventListener('click',()=>enterRoom());
 $('join-form').addEventListener('submit',event=>{event.preventDefault();const code=$('join-code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){$('online-error').textContent=t('emptyCode');return;}enterRoom(code);});
-$('leave-room').addEventListener('click',()=>{setMode('local');$('online-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);});
+$('leave-room').addEventListener('click',async()=>{
+  if(mode!=='online'||!session||busy||rateLimitDelay()||!confirm(t('leaveRoomConfirm')))return;
+  const auth=session,expected=generation;
+  busy=true;
+  render();
+  try{
+    try{await api(`/${auth.code}/leave`,{},auth);}
+    catch(error){if(error.message!=='room_not_found')throw error;}
+    if(generation!==expected||session!==auth)return;
+    setMode('local');
+    $('online-dialog').close();
+    toast(t('roomClosed'));
+  }catch(error){
+    if(generation===expected)toast(t(error.message==='rate_limited'?'roomRateLimited':'leaveRoomFailed'));
+  }finally{
+    if(generation===expected){busy=false;render();if(session)poll();}
+  }
+});
 $('copy-link').addEventListener('click',async()=>{const url=new URL(nativeApp ? mobileApiOrigin : location.href);url.searchParams.set('room',session.code);try{await navigator.clipboard.writeText(url.href);toast(t('copied'));}catch{toast(t('copyFallback'));}});
 $('clear-data').addEventListener('click',()=>{if(adTransition||privacyOperation||adsState.privacyBusy)return;if(!confirm(t('clearConfirm')))return;ads.reset();adsState={mode:'disabled',age:'',privacyOptions:false};roundId=makeRoundId();cancelAI();generation++;clearTimeout(pollTimer);try{localStorage.removeItem(storageKey);sessionStorage.removeItem('threefold.room');}catch{/* Storage optional. */}busy=false;$('create-room').disabled=false;session=null;room=null;mode='ai';localGame=newGame();game=localGame;scores={ai:{O:0,X:0},local:{O:0,X:0},online:{O:0,X:0}};counted=false;sound=false;difficulty='medium';$('privacy-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);translate();render();toast(t('dataCleared'));});
 window.addEventListener('online',()=>{if(mode==='online')poll();render();});window.addEventListener('offline',()=>{onlineHealthy=false;render();});
