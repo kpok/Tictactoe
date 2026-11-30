@@ -3,19 +3,22 @@ import test from 'node:test';
 import { deployRender } from '../scripts/deploy-render.js';
 
 const sha = 'a'.repeat(40);
-const env = { GITHUB_SHA: sha, RENDER_API_KEY: 'fake', CHAT_CONFIG_READ_TOKEN: 'config-fake', RENDER_SERVICE_ID: 'srv-test', THREEFOLD_API_URL: 'https://threefold.example' };
+const env = { GITHUB_SHA: sha, RENDER_API_KEY: 'fake', RENDER_SERVICE_ID: 'srv-test', THREEFOLD_API_URL: 'https://threefold.example' };
 
-const config = JSON.stringify({
-  schemaVersion: 1, version: 'test', matching: { mode: 'exact', fuzzy: false },
-  languages: { pl: ['syntetyczny żółty robot'] },
-}, null, 2);
+const configBodyDefault = 'syntetyczny żółty robot';
 
-function scenario({ configBody = config, configStatus = 200, saveStatus = 200, chatEnabled = true, statuses = ['queued', 'live'], commit = sha, plan = 'free', healthy = true } = {}) {
+function scenario({ configBody = configBodyDefault, malformedArray = false, configStatus = 200, saveStatus = 200, chatEnabled = true, statuses = ['queued', 'live'], commit = sha, plan = 'free', healthy = true } = {}) {
   const calls = [];
   const request = async (url, options) => {
     calls.push({ url: String(url), options });
     let body;
-    if (String(url).startsWith('https://api.github.com/')) return new Response(configBody, { status: configStatus });
+    if (String(url).startsWith('https://api.github.com/')) return Response.json({ commit: { sha } }, { status: configStatus });
+    if (String(url).startsWith('https://raw.githubusercontent.com/')) {
+      if (String(url).endsWith('/lib/array.js')) {
+        return new Response(malformedArray ? 'throw new Error()' : 'module.exports = ["synthetic Filipino entry"];');
+      }
+      return new Response(configBody);
+    }
     if (String(url).endsWith('/env-vars/CHAT_BLOCKED_TERMS')) return new Response(configBody, { status: saveStatus });
     if (String(url).endsWith('/api/rooms')) return Response.json({
       code: 'ABC234', token: 'b'.repeat(64), room: { chatEnabled },
@@ -32,18 +35,23 @@ function scenario({ configBody = config, configStatus = 200, saveStatus = 200, c
 
 test('deploys the selected SHA, waits for live, and checks health without credentials', async () => {
   const { calls, options } = scenario();
-  assert.equal(await deployRender(env, options), 'dep-test');
-  assert.match(calls[1].url, /tictactoe-conf.*blocked-terms/);
-  assert.equal(calls[1].options.headers.Authorization, 'Bearer config-fake');
-  assert.equal(calls[2].options.method, 'PUT');
-  assert.deepEqual(JSON.parse(calls[2].options.body), { value: config });
-  assert.equal(calls[2].options.headers.Authorization, 'Bearer fake');
-  assert.deepEqual(JSON.parse(calls[3].options.body), { commitId: sha });
-  assert.equal(calls.length, 9);
-  assert.equal(calls[6].url, 'https://threefold.example/health');
-  assert.equal(calls[6].options.headers, undefined);
-  assert.equal(calls[7].options.headers.Authorization, undefined);
-  assert.equal(calls[8].options.headers.Authorization, `Bearer ${'b'.repeat(64)}`);
+  const result = await deployRender(env, options);
+  assert.equal(result.id, 'dep-test');
+  assert.equal(result.revisions.length, 3);
+  const external = calls.filter(call => /https:\/\/(?:api\.github\.com|raw\.githubusercontent\.com)\//.test(call.url));
+  assert.equal(external.length, 33);
+  assert.ok(external.every(call => call.options.headers === undefined));
+  assert.ok(external.filter(call => call.url.includes('raw.githubusercontent.com')).every(call => call.url.includes(sha)));
+  const save = calls.find(call => call.options.method === 'PUT');
+  const config = JSON.parse(JSON.parse(save.options.body).value);
+  assert.deepEqual(config.languages.en, [configBodyDefault]);
+  assert.deepEqual(config.languages.fil, [configBodyDefault, 'synthetic Filipino entry']);
+  assert.equal(save.options.headers.Authorization, 'Bearer fake');
+  assert.deepEqual(JSON.parse(calls.find(call => call.url.endsWith('/deploys')).options.body), { commitId: sha });
+  assert.equal(calls.at(-3).url, 'https://threefold.example/health');
+  assert.equal(calls.at(-3).options.headers, undefined);
+  assert.equal(calls.at(-2).options.headers.Authorization, undefined);
+  assert.equal(calls.at(-1).options.headers.Authorization, `Bearer ${'b'.repeat(64)}`);
 });
 
 test('rejects missing credentials and paid targets before deploying', async () => {
@@ -67,15 +75,17 @@ test('rejects the wrong revision, failed deploys, timeouts and unhealthy service
 });
 
 
-test('stops before deployment on private config and env update errors without echoing response bodies', async () => {
-  for (const [input, count, message] of [
-    [{ configStatus: 404 }, 2, 'Could not read private moderation configuration from GitHub'],
-    [{ configBody: 'synthetic private invalid content' }, 2, 'Private moderation configuration is invalid or empty'],
-    [{ saveStatus: 403 }, 3, 'Render did not confirm saving CHAT_BLOCKED_TERMS. Verify its state before retrying.'],
+test('stops before deployment on public source and env update errors', async () => {
+  for (const [input, message, attemptedWrite] of [
+    [{ configStatus: 404 }, /Could not import public moderation data/, false],
+    [{ configBody: '---' }, /Could not import public moderation data/, false],
+    [{ malformedArray: true }, /Could not import public moderation data from jromest/, false],
+    [{ configBody: Array.from({length: 200}, (_, index) => `synthetic ${index}`).join('\n') }, /exceeded its limits/, false],
+    [{ saveStatus: 403 }, /Render did not confirm saving CHAT_BLOCKED_TERMS/, true],
   ]) {
     const { calls, options } = scenario(input);
-    await assert.rejects(deployRender(env, options), { message });
-    assert.equal(calls.length, count);
+    await assert.rejects(deployRender(env, options), message);
+    assert.equal(calls.some(call => call.options.method === 'PUT'), attemptedWrite);
     assert.ok(calls.every(call => call.options.method !== 'POST'));
   }
 });

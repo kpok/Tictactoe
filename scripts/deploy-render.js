@@ -1,17 +1,15 @@
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { loadModeration } from '../server/moderation.js';
+import { loadPublicModeration } from './public-moderation.js';
 
-const configUrl = 'https://api.github.com/repos/kpok/tictactoe-conf/contents/moderation/blocked-terms.json';
 class DeployError extends Error {}
 
 const pending = new Set(['created', 'queued', 'build_in_progress', 'update_in_progress', 'pre_deploy_in_progress']);
 
 export async function deployRender(env, { request = fetch, wait = sleep, attempts = 60 } = {}) {
-  const { RENDER_API_KEY: key, RENDER_SERVICE_ID: service, THREEFOLD_API_URL: url, GITHUB_SHA: sha, CHAT_CONFIG_READ_TOKEN: configToken } = env;
+  const { RENDER_API_KEY: key, RENDER_SERVICE_ID: service, THREEFOLD_API_URL: url, GITHUB_SHA: sha } = env;
   if (!key?.trim()) throw new DeployError('Missing RENDER_API_KEY');
-  if (!configToken?.trim()) throw new DeployError('Missing CHAT_CONFIG_READ_TOKEN');
   if (!/^srv-[a-z0-9]+$/.test(service ?? '')) throw new DeployError('Invalid RENDER_SERVICE_ID');
   if (!/^[a-f0-9]{40}$/.test(sha ?? '')) throw new DeployError('Invalid GITHUB_SHA');
   const base = new URL(url ?? 'invalid:');
@@ -40,22 +38,15 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
       new URL(target.serviceDetails.url).href !== base.href || (target.autoDeployTrigger ?? (target.autoDeploy === 'no' ? 'off' : undefined)) !== 'off') {
     throw new DeployError('Render target must be the configured Free web service with auto-deploy disabled');
   }
-  let config;
+  let dictionary;
   try {
-    const response = await request(configUrl, {
-      headers: { Authorization: `Bearer ${configToken}`, Accept: 'application/vnd.github.raw+json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error();
-    config = await response.text();
-  } catch {
-    throw new DeployError('Could not read private moderation configuration from GitHub');
+    dictionary = await loadPublicModeration(request);
+  } catch (error) {
+    throw new DeployError(error.message);
   }
-  if (!loadModeration(config)) throw new DeployError('Private moderation configuration is invalid or empty');
 
   try {
-    await render('/env-vars/CHAT_BLOCKED_TERMS', { method: 'PUT', body: { value: config } });
+    await render('/env-vars/CHAT_BLOCKED_TERMS', { method: 'PUT', body: { value: dictionary.config } });
   } catch {
     throw new DeployError('Render did not confirm saving CHAT_BLOCKED_TERMS. Verify its state before retrying.');
   }
@@ -76,7 +67,7 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
         const health = await request(new URL('/health', base), { redirect: 'error', signal: AbortSignal.timeout(75_000) });
         if (!health.ok || (await health.json()).ok !== true) throw new DeployError('Render health check failed');
         await verifyModeration(base, request);
-        return id;
+        return { id, revisions: dictionary.revisions, count: dictionary.count };
       }
       if (!pending.has(release.status)) throw new DeployError('Render deployment failed or returned an unknown status');
       if (attempt + 1 < attempts) await wait(8_000);
@@ -111,7 +102,8 @@ async function verifyModeration(base, request) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const id = await deployRender(process.env);
+    const { id, revisions, count } = await deployRender(process.env);
+    console.log(`Imported ${count} moderation entries from ${revisions.map(({ repo, sha }) => `${repo}@${sha}`).join(', ')}.`);
     console.log(`Render deployment ${id} is live and moderation is enabled.`);
   } catch (error) {
     console.error(error instanceof DeployError ? error.message : 'Render deployment request failed.');

@@ -9,7 +9,7 @@ function normalize(text) {
     .replace(/ł/g, 'l').normalize('NFC');
 }
 
-function tokens(text) {
+export function moderationTokens(text) {
   return normalize(text).match(WORD) ?? [];
 }
 
@@ -32,7 +32,7 @@ export function loadModeration(raw) {
     if (!/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(language) || !Array.isArray(terms)) return null;
     for (const term of terms) {
       if (++count > MAX_TERMS || typeof term !== 'string' || term.length > 120 || /[\p{C}]/u.test(term)) return null;
-      const phrase = tokens(term);
+      const phrase = moderationTokens(term);
       if (!phrase.length) return null;
       const [first, ...rest] = phrase;
       if (/^(?:zh|ja)(?:-|$)/.test(language) && EAST_ASIAN.test(first) && phrase.length === 1) {
@@ -47,7 +47,7 @@ export function loadModeration(raw) {
 
   return {
     blocks(text) {
-      const words = tokens(text);
+      const words = moderationTokens(text);
       if (words.some((word, index) => wordPhrases.get(word)?.some(
         rest => rest.every((part, offset) => part === words[index + offset + 1])
       ))) return true;

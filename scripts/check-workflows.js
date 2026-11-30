@@ -96,7 +96,7 @@ export function checkPolicy(workflows,pins){
         const steps=job.steps.filter(step=>JSON.stringify(step).includes('secrets.'));
         assert.equal(steps.length,1);
         assert.equal(steps[0].run,'node scripts/deploy-render.js');
-        assert.deepEqual(steps[0].env,{CHAT_CONFIG_READ_TOKEN:'${{ secrets.CHAT_CONFIG_READ_TOKEN }}',RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}'});
+        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}'});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);

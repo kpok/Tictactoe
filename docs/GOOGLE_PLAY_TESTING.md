@@ -10,7 +10,6 @@ Przejdź przez trzy etapy w tej kolejności. Sekcje o pierwszym wydaniu pokażą
 
 | Nazwa | Gdzie dodać | Kiedy potrzebna |
 |---|---|---|
-| `CHAT_CONFIG_READ_TOKEN` | Secret środowiska `render-internal` | Odczyt prywatnej listy moderacji |
 | `RENDER_API_KEY` | Secret środowiska `render-internal` | Wdrożenie serwera z Actions |
 | `RENDER_SERVICE_ID` | Variable środowiska `render-internal` | Identyfikacja usługi przy wdrożeniu |
 | `THREEFOLD_API_URL` | Repository variable w Actions | Publiczny adres HTTPS serwera do gry online |
@@ -26,18 +25,16 @@ Pierwszy upload iOS wykonujesz w Xcode, więc na tym etapie **nie dodajesz sekre
 2. Gdy usługa będzie **Live**, skopiuj jej adres HTTPS z nagłówka panelu, np. `https://twoja-usluga.onrender.com`. Otwórz ten adres oraz `/health`, gdzie odpowiedź powinna zawierać `{"ok":true}`. W panelu usługi skopiuj też **Service ID** zaczynające się od `srv-`. Zobaczysz je również w adresie dashboardu tej usługi.
 3. W Render **Account Settings → API Keys** wybierz **Create API key** i nadaj kluczowi nazwę, np. `threefold-github-actions`. Klucz musi mieć dostęp do wybranej usługi, aktualizacji jej zmiennej środowiskowej oraz uruchomienia i odczytu wdrożenia. W GitHub użyj dokładnych nazw z tabeli. [Dokumentacja kluczy Render](https://render.com/docs/api-keys).
 
-4. Na GitHubie utwórz fine-grained personal access token z terminem ważności, dostępem wyłącznie do prywatnego `kpok/tictactoe-conf` i uprawnieniem **Contents → Read-only**. Dodaj go do środowiska z tabeli. Workflow pobiera plik `moderation/blocked-terms.json` z domyślnej gałęzi tego repozytorium.
 
 | Nazwa | Miejsce w GitHub | Wartość |
 |---|---|---|
-| `CHAT_CONFIG_READ_TOKEN` | **Settings → Environments → render-internal → Environment secrets** | Token odczytu prywatnego repozytorium |
 | `RENDER_API_KEY` | **Settings → Environments → render-internal → Environment secrets** | Klucz API Rendera |
 | `RENDER_SERVICE_ID` | **render-internal → Environment variables** | Identyfikator `srv-…` |
 | `THREEFOLD_API_URL` | **Settings → Secrets and variables → Actions → Variables → Repository variables** | Publiczny adres HTTPS, bez `/health` ani innej ścieżki |
 
 W środowisku `render-internal` ustaw **Deployment branches and tags → Selected branches and tags** i dodaj gałąź `main`. Dane podpisu Androida i opcjonalny `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` nadal dodajesz do `google-play-internal` według B–C i G. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
 
-Przy ręcznym uruchomieniu z `deploy_render=true` job waliduje prywatny JSON, aktualizuje tylko `CHAT_BLOCKED_TERMS` i wdraża wybrany commit. Po wdrożeniu tworzy i zamyka pokój testowy, żeby potwierdzić włączenie moderacji. Przy błędzie publikacja jest zablokowana. Jeżeli zapis zmiennej się udał, a wdrożenie zawiodło, sprawdź wskazany deploy w Renderze przed wznowieniem. Żeby przywrócić poprzednie reguły, przywróć plik z poprzedniej rewizji w prywatnym repozytorium i ponów wdrożenie.
+Przy ręcznym uruchomieniu z `deploy_render=true` job pobiera publiczne słowniki z bieżących rewizji wskazanych gałęzi i waliduje scalony JSON, aktualizuje tylko `CHAT_BLOCKED_TERMS` i wdraża wybrany commit. Po wdrożeniu tworzy i zamyka pokój testowy, żeby potwierdzić włączenie moderacji. Przy błędzie publikacja jest zablokowana. Jeżeli zapis zmiennej się udał, a wdrożenie zawiodło, sprawdź wskazany deploy w Renderze przed wznowieniem. Poprzedni zestaw można odtworzyć z rewizji źródeł zapisanych w logu udanego wdrożenia i przywrócić ręcznie na Renderze.
 
 **Punkt kontrolny.** Otwórz grę w dwóch przeglądarkach, utwórz pokój i dołącz po kodzie. Render Free może się wybudzać około minuty. Restart serwera usuwa pokoje z pamięci. [Limity Render Free](https://render.com/docs/free).
 
