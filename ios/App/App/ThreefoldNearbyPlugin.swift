@@ -206,4 +206,24 @@ final class ThreefoldNearbyPlugin: CAPPlugin, CAPBridgedPlugin,
                            cancellationToken token: NearbyConnections.CancellationToken) {
         stream.close()
     }
+
+    func connectionManager(_ manager: ConnectionManager, didStartReceivingResourceWithID payloadID: PayloadID,
+                           from endpointID: EndpointID, at localURL: URL, withName name: String,
+                           cancellationToken token: NearbyConnections.CancellationToken) {
+        try? FileManager.default.removeItem(at: localURL)
+    }
+
+    func connectionManager(_ manager: ConnectionManager, didReceiveTransferUpdate update: TransferUpdate,
+                           from endpointID: EndpointID, forPayload payloadID: PayloadID) {
+        switch update {
+        case .failure, .canceled:
+            DispatchQueue.main.async {
+                guard self.manager === manager, self.endpoint == endpointID else { return }
+                self.clear()
+                self.notifyListeners("disconnected", data: ["endpointId": endpointID])
+            }
+        default:
+            break
+        }
+    }
 }
