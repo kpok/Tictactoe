@@ -146,3 +146,34 @@ test('room warns after ten minutes, ignores polling and resets after a real move
   time = 25 * 60_000;
   assert.equal((await poll(guest.token)).status, 404);
 });
+
+test('private chat sends live only and leaving removes the room after the last player', async t => {
+  const {base,call}=await setup(t);
+  const a=(await call('/api/rooms',{method:'POST',body:{name:'Karol'}})).data;
+  const path=`/api/rooms/${a.code}`;
+  const b=(await call(path+'/join',{method:'POST',body:{name:'Guest'}})).data;
+  assert.deepEqual(b.room.names,{O:'Karol',X:'Guest'});
+  const post=(suffix,who,body={})=>call(path+suffix,{method:'POST',token:who.token,body});
+  assert.equal((await post('/chat',a,{text:'do not queue'})).data.error,'chat_unavailable');
+
+  const stream=await fetch(base+path+'/chat',{headers:{Authorization:`Bearer ${b.token}`}});
+  assert.equal(stream.status,200);
+  const reader=stream.body.getReader();
+  try {
+    assert.equal(new TextDecoder().decode((await reader.read()).value),'\n');
+    assert.equal((await post('/chat',a,{text:'Hi'})).status,200);
+    assert.deepEqual(JSON.parse(new TextDecoder().decode((await reader.read()).value)),{text:'Hi'});
+    assert.equal((await post('/chat',a,{text:'again'})).data.error,'chat_slow_down');
+    assert.equal((await post('/leave',a)).status,200);
+    assert.equal((await reader.read()).done,true);
+    const remaining=await call(path,{token:b.token});
+    assert.equal(remaining.data.opponentLeft,true);
+    assert.equal(remaining.data.joined,false);
+    assert.equal((await call(path,{token:a.token})).status,401);
+    assert.equal((await call(path+'/join',{method:'POST',body:{}})).status,404);
+    assert.equal((await post('/leave',b)).status,200);
+    assert.equal((await call(path,{token:b.token})).status,404);
+  } finally {
+    await reader.cancel();
+  }
+});
