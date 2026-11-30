@@ -48,7 +48,7 @@ export function checkPolicy(workflows,pins){
     assert.deepEqual(w.permissions,{},`${file}: token must default to no permissions`);
     assert.equal(w.concurrency,undefined,`${file}: authorization must precede concurrency`);
     assert.deepEqual(Object.keys(w.on).sort(),ci?['push','workflow_call','workflow_dispatch']:ios?['push','workflow_dispatch']:['workflow_dispatch'],`${file}: unexpected trigger`);
-    if(ci||ios)assert.deepEqual(w.on.push,{branches:ios?['main','mobile-render-ios']:['main']});
+    if(ci||ios)assert.deepEqual(w.on.push,{branches:ios?['main','mobile-render-ios','nearby-connections']:['main','nearby-connections']});
     assert.deepEqual(Object.keys(w.jobs).sort(),workflowJobs[file],`${file}: unreviewed job`);
     for(const [name,job] of Object.entries(w.jobs)){
       total++;const label=`${file}/${name}`;
@@ -69,6 +69,7 @@ export function checkPolicy(workflows,pins){
       for(const event_name of ['push','workflow_dispatch']){
         assert.equal(evaluateGate(gate,ownerContext({event_name})),ci||ios||event_name==='workflow_dispatch',`${label}: trusted event blocked`);
       }
+      if(ci||ios)assert.equal(evaluateGate(gate,ownerContext({ref:'refs/heads/nearby-connections'})),true);
       if(ios)assert.equal(evaluateGate(gate,ownerContext({ref:'refs/heads/mobile-render-ios'})),true);
       const denied=[{repository:'attacker/Tictactoe'},{repository:'kpok/other'},{repository_id:'999'},{repository_owner_id:'999'},{actor_id:'999'},{actor:'collaborator'},{triggering_actor:'collaborator'},{actor:'dependabot[bot]',actor_id:'49699333'},{ref:'refs/heads/feature'},{ref:'refs/tags/main'}];
       for(const event_name of ['pull_request','pull_request_target','workflow_run','workflow_call','repository_dispatch','schedule','release','issue_comment'])denied.push({event_name});

@@ -5,6 +5,8 @@ import android.webkit.WebView;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.Scanner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
@@ -109,8 +111,20 @@ public class GameE2ETest {
         assertEquals("true", js("parseFloat(getComputedStyle(document.querySelector('h1')).fontSize) <= 22"));
         language("id");
         assertEquals("true", js("document.documentElement.scrollWidth <= innerWidth"));
-        js("import('./mobile-config.js').then(config => window.__onlineConfigured = Boolean(config.mobileApiOrigin));true");
-        await("typeof window.__onlineConfigured === 'boolean' && document.querySelector('[data-mode=online]').hidden === !window.__onlineConfigured");
+        boolean onlineConfigured;
+        try (Scanner config = new Scanner(InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getAssets().open("public/mobile-config.js"), "UTF-8")) {
+            String declaration = config.nextLine();
+            String prefix = "export const mobileApiOrigin = ";
+            org.junit.Assert.assertTrue("Unexpected API asset format",
+                    declaration.startsWith(prefix) && declaration.endsWith(";"));
+            String literal = declaration.substring(prefix.length(), declaration.length() - 1);
+            Object origin = new org.json.JSONTokener(literal).nextValue();
+            org.junit.Assert.assertTrue("Expected a string API origin", origin instanceof String);
+            onlineConfigured = !((String) origin).isEmpty();
+        }
+        assertEquals(Boolean.toString(!onlineConfigured),
+                js("document.querySelector('[data-mode=online]').hidden"));
         assertEquals("true", js("!navigator.serviceWorker.controller"));
         js("window.Capacitor.nativePromise('ThreefoldAds','getState').then(s=>window.__adsState=s);true");
         await("window.__adsState && window.__adsState.mode === 'disabled' && !window.__adsState.initialized && window.__adsState.requests === 0");

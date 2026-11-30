@@ -1,3 +1,4 @@
+import { installNearby } from './nearby-ui.js';
 import { mobileApiOrigin } from './mobile-config.js';
 import { createAds } from './ads.js';
 import { newGame, other, play, validGame } from './engine.js';
@@ -267,3 +268,5 @@ const invite=new URL(location.href).searchParams.get('room');
 if(!nativeApp&&invite&&/^[A-Z2-9]{6}$/.test(invite)&&(!session||session.code!==invite)){cancelAI();mode='online';$('join-code').value=invite;$('online-dialog').showModal();render();}
 else if(mode==='online'&&session)poll();else scheduleAI();
 if(!nativeApp&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+installNearby(window.Capacitor);
