@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Find a nearby phone and play Threefold without internet.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to a nearby phone for a Threefold match.</string>
+	<key>NSBonjourServices</key>
+	<array><string>_3DAE76B8B61C._tcp</string></array>
   <key>CAPACITOR_DEBUG</key>
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
