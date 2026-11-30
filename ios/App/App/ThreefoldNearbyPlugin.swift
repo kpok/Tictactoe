@@ -201,4 +201,9 @@ final class ThreefoldNearbyPlugin: CAPPlugin, CAPBridgedPlugin,
             self.notifyListeners("message", data: ["endpointId": endpointID, "data": message])
         }
     }
+    func connectionManager(_ manager: ConnectionManager, didReceive stream: InputStream,
+                           withID payloadID: PayloadID, from endpointID: EndpointID,
+                           cancellationToken token: NearbyConnections.CancellationToken) {
+        stream.close()
+    }
 }
