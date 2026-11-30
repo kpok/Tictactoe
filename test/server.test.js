@@ -156,7 +156,7 @@ const blockedTerms = JSON.stringify({
 
 test('unconfigured or invalid moderation disables chat and custom names while rooms remain available', async t => {
   for (const blockedTerms of ['', '{broken']) {
-    const { call, create, join } = await setup(t, { blockedTerms, reportChat: async () => {} });
+    const { call, create, join } = await setup(t, { blockedTerms, allowFreeform:true, reportChat: async () => {} });
     assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest', chatPolicy: 1 } })).data.error,
       'moderation_unavailable');
     const host = await create();
@@ -169,7 +169,7 @@ test('unconfigured or invalid moderation disables chat and custom names while ro
 });
 
 test('private chat sends live only and leaving removes the room after the last player', async t => {
-  const {base,call}=await setup(t, { blockedTerms, reportChat: async () => {} });
+  const {base,call}=await setup(t, { blockedTerms, allowFreeform:true, reportChat: async () => {} });
   const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT', chatPolicy: 1 } });
   assert.equal(rejected.status, 422);
   assert.deepEqual(rejected.data, { error: 'name_blocked' });
@@ -211,7 +211,7 @@ test('private chat sends live only and leaving removes the room after the last p
 
 
 test('a player who has not accepted the rules cannot open or send to chat', async t => {
-  const { call, create, join } = await setup(t, { blockedTerms, reportChat: async () => {} });
+  const { call, create, join } = await setup(t, { blockedTerms, allowFreeform:true, reportChat: async () => {} });
   const host = await create();
   await join(host.code);
   const path = `/api/rooms/${host.code}/chat`;
@@ -222,7 +222,7 @@ test('a player who has not accepted the rules cannot open or send to chat', asyn
 
 test('blocks a room opponent and delivers a report without message or nickname content', async t => {
   const reports = [];
-  const { base, call } = await setup(t, { blockedTerms, reportChat: async report => reports.push(report) });
+  const { base, call } = await setup(t, { blockedTerms, allowFreeform:true, reportChat: async report => reports.push(report) });
   const host = (await call('/api/rooms', { method:'POST', body:{ name:'Host', chatPolicy:1 } })).data;
   const path = `/api/rooms/${host.code}`;
   const guest = (await call(path+'/join', { method:'POST', body:{ name:'Guest', chatPolicy:1 } })).data;
@@ -248,10 +248,12 @@ test('blocks a room opponent and delivers a report without message or nickname c
   }
 });
 
-test('keeps free-form features off without a report destination', async t => {
-  const { call, create } = await setup(t, { blockedTerms, reportChat:null });
-  const host = await create();
-  assert.equal(host.room.filterConfigured, true);
-  assert.equal(host.room.chatEnabled, false);
-  assert.equal((await call('/api/rooms', {method:'POST',body:{name:'Guest',chatPolicy:1}})).status, 503);
+test('keeps free-form features off without explicit enablement and a report destination', async t => {
+  for (const options of [{allowFreeform:true, reportChat:null}, {allowFreeform:false, reportChat:async () => {}}]) {
+    const { call, create } = await setup(t, { blockedTerms, ...options });
+    const host = await create();
+    assert.equal(host.room.filterConfigured, true);
+    assert.equal(host.room.chatEnabled, false);
+    assert.equal((await call('/api/rooms', {method:'POST',body:{name:'Guest',chatPolicy:1}})).status, 503);
+  }
 });

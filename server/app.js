@@ -47,9 +47,10 @@ async function jsonBody(req) {
 /** Single-process authoritative room service. All mutations run synchronously after body parsing. */
 export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
   rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS,
+  allowFreeform=process.env.CHAT_FREEFORM_ENABLED === 'true',
   reportChat=createChatReporter(process.env.CHAT_REPORT_WEBHOOK_URL) }={}) {
   const moderation=loadModeration(blockedTerms);
-  const chatEnabled=Boolean(moderation && reportChat);
+  const chatEnabled=Boolean(allowFreeform && moderation && reportChat);
   const rooms=new Map(), buckets=new Map();
   const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
   function snapshot(room) {

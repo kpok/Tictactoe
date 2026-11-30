@@ -122,7 +122,9 @@ and entry count. See the [source notices](docs/MODERATION_SOURCES.md) and
 [deployment setup](docs/GOOGLE_PLAY_TESTING.md#1-render-free).
 For a manual update in the Render dashboard, use the full JSON as the value
 and redeploy the service. The server reads the rules at startup. A missing, invalid, or empty configuration
-disables chat and custom nicknames. Online rooms still work with default names.
+disables chat and custom nicknames. Free-form content also requires explicit
+enablement and a configured private report destination. Online rooms still
+work with default names.
 
 The server checks every configured language. It matches whole words and
 consecutive word sequences, ignoring case, Latin accents, and punctuation

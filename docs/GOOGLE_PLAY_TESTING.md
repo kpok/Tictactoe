@@ -34,13 +34,22 @@ Pierwszy upload iOS wykonujesz w Xcode, więc na tym etapie **nie dodajesz sekre
 
 W środowisku `render-internal` ustaw **Deployment branches and tags → Selected branches and tags** i dodaj gałąź `main`. Dane podpisu Androida i opcjonalny `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` nadal dodajesz do `google-play-internal` według B–C i G. Poczekaj na zakończenie jednego wydania przed uruchomieniem kolejnego.
 
-Przy ręcznym uruchomieniu z `deploy_render=true` job pobiera publiczne słowniki z bieżących rewizji wskazanych gałęzi i waliduje scalony JSON, aktualizuje tylko `CHAT_BLOCKED_TERMS` i wdraża wybrany commit. Po wdrożeniu tworzy i zamyka pokój testowy, żeby potwierdzić włączenie moderacji. Przy błędzie publikacja jest zablokowana. Jeżeli zapis zmiennej się udał, a wdrożenie zawiodło, sprawdź wskazany deploy w Renderze przed wznowieniem. Poprzedni zestaw można odtworzyć z rewizji źródeł zapisanych w logu udanego wdrożenia i przywrócić ręcznie na Renderze.
+Przy ręcznym uruchomieniu z `deploy_render=true` job pobiera publiczne słowniki z bieżących rewizji wskazanych gałęzi i waliduje scalony JSON, aktualizuje tylko `CHAT_BLOCKED_TERMS` i wdraża wybrany commit. Po wdrożeniu tworzy i zamyka pokój testowy, żeby potwierdzić załadowanie słownika. Przy błędzie publikacja jest zablokowana. Jeżeli zapis zmiennej się udał, a wdrożenie zawiodło, sprawdź wskazany deploy w Renderze przed wznowieniem. Poprzedni zestaw można odtworzyć z rewizji źródeł zapisanych w logu udanego wdrożenia i przywrócić ręcznie na Renderze.
 
 **Punkt kontrolny.** Otwórz grę w dwóch przeglądarkach, utwórz pokój i dołącz po kodzie. Render Free może się wybudzać około minuty. Restart serwera usuwa pokoje z pamięci. [Limity Render Free](https://render.com/docs/free).
 
 ## 2. Android i Google Play Internal Testing
 
 Wykonaj A–F przy pierwszym wydaniu. W kroku D ustaw `deploy_render=true`, żeby przetestować Androida z serwerem z etapu 1. Dla pierwszego uploadu zachowaj `publish=false`. Po udanym ręcznym wydaniu możesz użyć G do automatyzacji kolejnych uploadów.
+
+### Czat i pseudonimy przed wydaniem
+
+Tekst czatu i własne pseudonimy startują wyłączone. Gra online z kodem pokoju używa domyślnych nazw. Przed aktywacją czatu wykonaj poniższe kroki.
+
+1. Ustal faktyczną grupę docelową w **Play Console → App content → Target audience and content**. Jeśli obejmuje dzieci, pozostaw funkcję wyłączoną do czasu wdrożenia wymaganego zarządzania przez dorosłego oraz działania dorosłego przed umożliwieniem wymiany danych osobowych. Checkbox z zasadami w grze wymaga akceptacji zasad i nie potwierdza wieku. [Google Play Families](https://support.google.com/googleplay/android-developer/answer/9893335).
+2. Skonfiguruj prywatny odbiornik HTTPS obsługujący JSON i ustaw jego adres jako `CHAT_REPORT_WEBHOOK_URL` w środowisku usługi na Renderze. Odbiornik dostaje identyfikator zgłoszenia, kategorię, kod pokoju i oznaczenie gracza. Odpowiedź 2xx potwierdza odbiór. Ponowiony raport może mieć ten sam identyfikator, więc deduplikuj po ID. Ustal, kto przegląda zgłoszenia i jak reaguje na nadużycia. Blokada gracza działa w obrębie bieżącego pokoju. Threefold nie posiada trwałej tożsamości graczy.
+3. Uzupełnij publiczną politykę prywatności w Play Console o przetwarzanie wiadomości i pseudonimów oraz zakres, odbiorcę i faktyczny okres przechowywania zgłoszeń. W aplikacji znajduje się opis przepływu danych. Zaktualizuj odpowiedzi w **Data safety** i **Content rating** do stanu wydania. [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469) · [Zasady UGC](https://support.google.com/googleplay/android-developer/answer/18265346).
+4. Ustaw `CHAT_FREEFORM_ENABLED=true` najpierw w środowisku testowym. Sprawdź na dwóch urządzeniach akceptację zasad, filtr, blokadę w pokoju, możliwość dalszej gry i odbiór zgłoszenia. Zweryfikuj, że zgłoszenie i logi nie zawierają treści wiadomości ani pseudonimu. Po próbie zdecyduj o włączeniu funkcji w środowisku wydania. Zmiana `CHAT_FREEFORM_ENABLED=false` i ponowne wdrożenie wyłącza czat i własne pseudonimy.
 
 ### 0. Co może być publiczne, a czego nie udostępniać
 
