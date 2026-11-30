@@ -52,11 +52,27 @@ export function languageFromPreferences(preferences = []) {
   }
   return 'en';
 }
+const roomConnectionMessages = {
+  en: {
+    roomConnecting: 'Connecting to the game server…',
+    roomServerStarting: 'Waiting for the server. It may be starting up. This can take about a minute.',
+    roomConnectionTimeout: 'The server did not respond. Check your connection and try again.',
+  },
+  pl: {
+    roomConnecting: 'Łączenie z serwerem gry…',
+    roomServerStarting: 'Czekamy na serwer. Może się właśnie uruchamiać. To może potrwać około minuty.',
+    roomConnectionTimeout: 'Serwer nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.',
+  },
+};
+
 export function hasMessage(key) {
-  return Object.hasOwn(en, key);
+  return Object.hasOwn(en, key) || Object.hasOwn(roomConnectionMessages.en, key);
 }
 export function message(language, key) {
   const code = normalizeLanguage(language) || 'en';
+  if (Object.hasOwn(roomConnectionMessages.en, key)) {
+    return (roomConnectionMessages[code] ?? roomConnectionMessages.en)[key];
+  }
   if (!hasMessage(key)) return key;
   return Object.hasOwn(MESSAGES[code], key) ? MESSAGES[code][key] : en[key];
 }

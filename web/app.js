@@ -49,7 +49,10 @@ function soundEffect(win=false) {
   }catch{/* Audio is optional. */}
 }
 function cancelAI(){generation++;if(worker){worker.terminate();worker=null;}pendingId++;}
+let roomStartStatus = null;
+
 function translate(){
+  updateRoomStartStatus();
   document.documentElement.lang=language;
   document.documentElement.dir=directionFor(language);
   document.documentElement.toggleAttribute('data-compact-type',!['pl','en'].includes(language));
@@ -97,6 +100,7 @@ async function toggleFullscreen(){
   }catch{/* Mobile Safari and embedded browsers can use the CSS fallback. */}
 }
 function render(){
+  updateRoomStartStatus();
   updateFullscreenButton();
   document.querySelectorAll('[data-mode]').forEach(el=>el.disabled=adTransition);
   $('difficulty').disabled=adTransition;$('reset-score').disabled=adTransition;$('clear-data').disabled=adTransition||privacyOperation||!!adsState.privacyBusy;$('ads-settings').disabled=adTransition;
@@ -182,8 +186,8 @@ function setMode(next){
   else{session=null;room=null;saveSession();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);roundId=makeRoundId();localGame=newGame();game=localGame;counted=false;save();scheduleAI();}
   render();
 }
-async function api(path,body,auth=session){
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),nativeApp && !auth ? 75_000 : 7000);
+async function api(path,body,auth=session,{timeoutMs=7000}={}){
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
   try{
     const response=await fetch(`${nativeApp ? mobileApiOrigin : "."}/api/rooms${path}`,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
     let data;try{data=await response.json();}catch{throw new Error('serviceUnavailable');}
@@ -206,15 +210,28 @@ async function poll(){
   }
   if(expected===generation&&session===auth&&ticket===pollSequence)pollTimer=setTimeout(poll,onlineHealthy?1000:3000);
 }
+function updateRoomStartStatus() {
+  const active = roomStartStatus?.generation === generation;
+  $('online-progress').textContent = active ? t(roomStartStatus.key) : '';
+  $('join-form').querySelector('button[type=submit]').disabled = active;
+}
+
 async function enterRoom(joinCode){
   if(!onlineAvailable)return;
   if(busy)return;busy=true;$('online-error').textContent='';$('create-room').disabled=true;clearTimeout(pollTimer);const expected=++generation;
+  roomStartStatus = { generation: expected, key: 'roomConnecting' };
+  updateRoomStartStatus();
+  const wakeHint = setTimeout(() => {
+    if (generation !== expected) return;
+    roomStartStatus.key = 'roomServerStarting';
+    updateRoomStartStatus();
+  }, 2500);
   try{
-    const data=await api(joinCode?`/${joinCode}/join`:'',{},null);if(expected!==generation)return;
+    const data=await api(joinCode?`/${joinCode}/join`:'',{},null,{timeoutMs:75_000});if(expected!==generation)return;
     session={code:data.code,token:data.token,seat:data.seat};saveSession();room=null;counted=false;scores.online={O:0,X:0};onlineHealthy=true;acceptRoom(data.room);$('online-dialog').close();
     const url=new URL(location.href);url.searchParams.set('room',session.code);history.replaceState(null,'',url);poll();
-  }catch(error){if(expected===generation)$('online-error').textContent=t(hasMessage(error.message)?error.message:'networkError');}
-  finally{if(expected===generation){busy=false;$('create-room').disabled=false;render();if(session)poll();}}
+  }catch(error){if(expected===generation)$('online-error').textContent=t(error.name==='AbortError'?'roomConnectionTimeout':hasMessage(error.message)?error.message:'networkError');}
+  finally{clearTimeout(wakeHint);if(roomStartStatus?.generation===expected){roomStartStatus=null;updateRoomStartStatus();}if(expected===generation){busy=false;$('create-room').disabled=false;render();if(session)poll();}}
 }
 async function sendRoomAction(action,extra={}){
   if(busy||!session||!room||!onlineHealthy)return;
