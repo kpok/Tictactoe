@@ -123,3 +123,26 @@ test('Capacitor origins can join the same room and retain token checks', async t
   assert.equal(foreign.status, 403);
   assert.equal(foreign.response.headers.get('access-control-allow-origin'), null);
 });
+
+test('room warns after ten minutes, ignores polling and resets after a real move', async t => {
+  let time = 0;
+  const { call, create, join } = await setup(t, { now: () => time });
+  const host = await create();
+  const guest = await join(host.code);
+  const path = `/api/rooms/${host.code}`;
+  const poll = token => call(path, { token });
+  time = 9 * 60_000;
+  assert.equal((await poll(host.token)).data.idleWarningMinutes, null);
+  time = 10 * 60_000;
+  assert.equal((await poll(host.token)).data.idleWarningMinutes, 5);
+  assert.equal((await poll(guest.token)).data.idleWarningMinutes, 5);
+  const body = { index: 4, revision: guest.room.revision, requestId: 'idle-reset-1' };
+  const move = await call(path + '/moves', { method: 'POST', token: host.token, body });
+  assert.equal(move.status, 200);
+  assert.equal(move.data.idleWarningMinutes, null);
+  time = 24 * 60_000;
+  const retry = await call(path + '/moves', { method: 'POST', token: host.token, body });
+  assert.equal(retry.data.idleWarningMinutes, 1);
+  time = 25 * 60_000;
+  assert.equal((await poll(guest.token)).status, 404);
+});

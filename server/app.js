@@ -14,10 +14,6 @@ const fail=(status,code)=>{throw new HttpError(status,code);};
 const secureEquals=(a,b)=>typeof a==='string' && a.length===b.length && timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const token=()=>randomBytes(32).toString('hex');
 function code() { return Array.from({length:6},()=>ALPHABET[randomInt(ALPHABET.length)]).join(''); }
-function snapshot(room) {
-  return { code:room.code, game:room.game, revision:room.revision, joined:!!room.tokens.X,
-    rematch:{...room.rematch} };
-}
 function send(res,status,data) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(data));
@@ -45,12 +41,19 @@ async function jsonBody(req) {
 }
 
 /** Single-process authoritative room service. All mutations run synchronously after body parsing. */
-export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
+export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
   rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT }={}) {
   const rooms=new Map(), buckets=new Map();
+  const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
+  function snapshot(room) {
+    const remainingMs = expiresAt(room) - now();
+    const idleWarningMinutes = remainingMs <= 5*60*1000 ? Math.max(1, Math.ceil(remainingMs / 60_000)) : null;
+    return { code:room.code, game:room.game, revision:room.revision, joined:!!room.tokens.X,
+      rematch:{...room.rematch}, idleWarningMinutes };
+  }
   const expire=()=>{
     const time=now();
-    for(const [key,room] of rooms) if(time-room.updatedAt>=roomTtlMs || time-room.createdAt>=24*60*60*1000) rooms.delete(key);
+    for(const [key,room] of rooms) if(time>=expiresAt(room)) rooms.delete(key);
     for(const [key,bucket] of buckets) if(time>=bucket.until) buckets.delete(key);
   };
   const timer=setInterval(expire,Math.min(roomTtlMs,60_000)); timer.unref();
@@ -143,7 +146,7 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
         rooms.delete(roomCode);
         return send(res,200,{ok:true});
       }
-      if(!action && req.method==='GET') {room.updatedAt=now();return send(res,200,snapshot(room));}
+      if(!action && req.method==='GET') return send(res,200,snapshot(room));
       if(req.method!=='POST' || !['moves','rematch'].includes(action)) fail(405,'method_not_allowed');
       const allowed=action==='moves'?['index','revision','requestId']:['revision','requestId'];
       if(Object.keys(body).some(key=>!allowed.includes(key)) || !Number.isSafeInteger(body.revision) || body.revision<0 ||
@@ -152,7 +155,7 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
       const fingerprint=JSON.stringify([action,body.index,body.revision]);
       if(room.receipts.has(requestKey)) {
         if(room.receipts.get(requestKey)!==fingerprint) fail(409,'request_id_reused');
-        room.updatedAt=now();return send(res,200,snapshot(room));
+        return send(res,200,snapshot(room));
       }
       if(room.revision!==body.revision) fail(409,'stale_revision');
       if(!room.tokens.X) fail(409,'waiting_for_opponent');

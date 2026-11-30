@@ -114,6 +114,7 @@ async function toggleFullscreen(){
   }catch{/* Mobile Safari and embedded browsers can use the CSS fallback. */}
 }
 function render(){
+  renderRoomExpiryWarning();
   updateRoomStartStatus();
   updateFullscreenButton();
   document.querySelectorAll('[data-mode]').forEach(el=>el.disabled=adTransition);
@@ -213,10 +214,23 @@ async function api(path,body,auth=session,{timeoutMs=7000}={}){
     if(!response.ok)throw new Error(data.error||'networkError');return data;
   }finally{clearTimeout(timeout);}
 }
+function renderRoomExpiryWarning() {
+  const warning = $('room-expiry-warning');
+  const minutes = mode === 'online' && session ? room?.idleWarningMinutes : null;
+  const visible = Number.isInteger(minutes) && minutes >= 1 && minutes <= 5;
+  const label = visible ? t('roomExpiryWarning').replace('{minutes}', String(minutes)) : '';
+  warning.hidden = !visible;
+  if (warning.textContent !== label) warning.textContent = label;
+}
+
 function acceptRoom(next){
   if(room&&next.revision<room.revision)return;
   // Keep tap targets intact when polling returns an unchanged, healthy snapshot.
-  if(room&&next.revision===room.revision&&onlineHealthy)return;
+  if(room&&next.revision===room.revision&&onlineHealthy){
+    room.idleWarningMinutes=next.idleWarningMinutes;
+    renderRoomExpiryWarning();
+    return;
+  }
   const oldMoves=room?.game.moves||0;room=next;game=room.game;onlineHealthy=true;
   if(game.moves>oldMoves)soundEffect();finishRound();render();
 }
