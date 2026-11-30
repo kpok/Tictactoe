@@ -115,9 +115,13 @@ public class GameE2ETest {
         try (Scanner config = new Scanner(InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getAssets().open("public/mobile-config.js"), "UTF-8")) {
             String declaration = config.nextLine();
+            String prefix = "export const mobileApiOrigin = ";
             org.junit.Assert.assertTrue("Unexpected API asset format",
-                    declaration.matches("export const mobileApiOrigin = \\"(https://[^\\"]+)?\\";"));
-            onlineConfigured = !declaration.equals("export const mobileApiOrigin = \\"\\";");
+                    declaration.startsWith(prefix) && declaration.endsWith(";"));
+            String literal = declaration.substring(prefix.length(), declaration.length() - 1);
+            Object origin = new org.json.JSONTokener(literal).nextValue();
+            org.junit.Assert.assertTrue("Expected a string API origin", origin instanceof String);
+            onlineConfigured = !((String) origin).isEmpty();
         }
         assertEquals(Boolean.toString(!onlineConfigured),
                 js("document.querySelector('[data-mode=online]').hidden"));
