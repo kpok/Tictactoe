@@ -79,3 +79,8 @@ html[lang=tl] dialog h2{font-size:20px;line-height:1.4}
 .native-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 #ads-age{display:block;width:100%;margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--bg);font-size:14px}#ads-dialog p{overflow-wrap:anywhere}
+
+#room-chat {margin-top:12px}
+#chat-messages {max-height:12em;overflow:auto;overflow-wrap:anywhere;padding-inline-start:1.5em}
+#chat-form {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#chat-text {flex:1;min-width:8em}

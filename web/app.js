@@ -1,3 +1,4 @@
+import { CHAT_POLICY_VERSION } from './chat-policy.js';
 import { installNearby } from './nearby-ui.js';
 import { mobileApiOrigin } from './mobile-config.js';
 import { createAds } from './ads.js';
@@ -114,6 +115,7 @@ async function toggleFullscreen(){
   }catch{/* Mobile Safari and embedded browsers can use the CSS fallback. */}
 }
 function render(){
+  renderChat();
   renderRoomExpiryWarning();
   updateRoomStartStatus();
   updateFullscreenButton();
@@ -129,7 +131,7 @@ function render(){
   $('o-score').textContent=scores[mode].O;$('x-score').textContent=scores[mode].X;
   $('o-turn').classList.toggle('active',!ended&&game.turn==='O');$('x-turn').classList.toggle('active',!ended&&game.turn==='X');
   let status=ended?t('ended'):activeAI?t(aiUnavailable?'aiError':'thinking'):mode==='ai'?t('yourTurn'):`${t('turn')} ${game.turn}`;
-  if(mode==='online')status=rateLimitDelay()?t('roomRateLimited'):!session?t('connect'):!navigator.onLine?t('offline'):!onlineHealthy?t('reconnecting'):!room?t('reconnecting'):!room.joined?t('waiting'):busy?t('pending'):ended?t('ended'):game.turn===session.seat?t('yourTurn'):t('theirTurn');
+  if(mode==='online')status=room?.opponentLeft?t('opponentLeft'):rateLimitDelay()?t('roomRateLimited'):!session?t('connect'):!navigator.onLine?t('offline'):!onlineHealthy?t('reconnecting'):!room?t('reconnecting'):!room.joined?t('waiting'):busy?t('pending'):ended?t('ended'):game.turn===session.seat?t('yourTurn'):t('theirTurn');
   $('turn-status').textContent=status;$('turn-status').classList.toggle('x',game.turn==='X');
   const focusIndex=document.activeElement?.dataset?.index;
   const board=$('board');board.replaceChildren();
@@ -147,6 +149,11 @@ function render(){
   $('result').hidden=!ended;
   $('result-title').textContent=game.winner?mode==='ai'?(game.winner==='O'?t('youWon'):t('aiWon')):`${t('won')} ${game.winner}`:t('draw');
   $('result-detail').textContent=game.draw?t(game.draw==='repetition'?'repeat':'limit'):t('roundDetail');
+  if (mode === 'online' && session && room?.names) {
+    for (const seat of ['O', 'X']) {
+      $(seat.toLowerCase() + '-label').textContent = room.names[seat] || t(seat === 'O' ? 'playerO' : 'playerX');
+    }
+  }
   const hasVoted=mode==='online'&&!!room?.rematch[session?.seat];
   $('restart').querySelector('span').textContent=t(mode==='online'?(hasVoted?'waitRematch':'rematch'):'newRound');
   $('restart').disabled=adTransition||mode==='online'&&(!session||!room?.joined||!ended||hasVoted||busy||!onlineHealthy);
@@ -198,14 +205,16 @@ function setMode(next){
   if(next===mode){if(next==='online'&&!session)$('online-dialog').showModal();return;}
   cancelAI();clearTimeout(pollTimer);generation++;busy=false;$('create-room').disabled=false;mode=next;aiUnavailable=false;counted=!!(localGame.winner||localGame.draw);
   if(next==='online'){game=room?.game||newGame();counted=false;if(session)poll();else $('online-dialog').showModal();}
-  else{session=null;room=null;saveSession();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);roundId=makeRoundId();localGame=newGame();game=localGame;counted=false;save();scheduleAI();}
+  else{resetChat();session=null;room=null;saveSession();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);roundId=makeRoundId();localGame=newGame();game=localGame;counted=false;save();scheduleAI();}
   render();
 }
+const roomApiUrl = path => `${nativeApp ? mobileApiOrigin : "."}/api/rooms${path}`;
+
 async function api(path,body,auth=session,{timeoutMs=7000}={}){
   if (rateLimitDelay()) throw new Error('rate_limited');
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
   try{
-    const response=await fetch(`${nativeApp ? mobileApiOrigin : "."}/api/rooms${path}`,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
+    const response=await fetch(roomApiUrl(path),{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
     if (response.status === 429) {
       applyRateLimit(response.headers.get('Retry-After'));
       throw new Error('rate_limited');
@@ -214,6 +223,100 @@ async function api(path,body,auth=session,{timeoutMs=7000}={}){
     if(!response.ok)throw new Error(data.error||'networkError');return data;
   }finally{clearTimeout(timeout);}
 }
+let chatStream;
+let chatRetry;
+let chatConnected = false;
+let chatMuted = false;
+let chatSending = false;
+let chatSafetyBusy = false;
+
+function resetChat() {
+  chatStream?.abort();
+  chatStream = undefined;
+  clearTimeout(chatRetry);
+  chatRetry = undefined;
+  chatConnected = chatMuted = chatSending = false;
+  $('chat-messages').replaceChildren();
+  $('chat-text').value = '';
+  $('chat-status').textContent = '';
+  $('chat-report-status').textContent = '';
+  chatSafetyBusy = false;
+}
+
+function addChatMessage(seat, text) {
+  const list = $('chat-messages');
+  const item = document.createElement('li');
+  item.textContent = (room?.names?.[seat] || t(seat === 'O' ? 'playerO' : 'playerX')) + ': ' + text;
+  list.append(item);
+  if (list.children.length > 30) list.firstElementChild.remove();
+  list.scrollTop = list.scrollHeight;
+}
+
+async function connectChat(auth) {
+  const controller = new AbortController();
+  chatStream = controller;
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(roomApiUrl(`/${auth.code}/chat`), {
+      headers: { Authorization: `Bearer ${auth.token}` },
+      signal: controller.signal, cache: 'no-store', redirect: 'error',
+    });
+    clearTimeout(timeout);
+    if (response.status === 429) applyRateLimit(response.headers.get('Retry-After'));
+    if (!response.ok || session !== auth || chatStream !== controller) return;
+    chatConnected = true;
+    renderChat();
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    while (session === auth && chatStream === controller) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      if (pending.length > 2048) break;
+      for (const line of lines) {
+        if (!line || line.length > 2048 || session !== auth || chatMuted) continue;
+        try {
+          const packet = JSON.parse(line);
+          if (typeof packet.text === 'string' && packet.text.length <= 240) {
+            addChatMessage(other(auth.seat), packet.text);
+          }
+        } catch { /* Ignore incomplete or unexpected messages. */ }
+      }
+    }
+  } catch { /* Reconnect independently of the room state poll. */ }
+  finally {
+    clearTimeout(timeout);
+    controller.abort();
+    if (chatStream === controller) {
+      chatStream = undefined;
+      chatConnected = false;
+      if (session === auth && room?.joined && room.chatEnabled && !room.chatClosed && room.chatAccepted?.[auth.seat] && !room.opponentLeft && !chatMuted) {
+        chatRetry = setTimeout(() => { chatRetry = undefined; renderChat(); }, Math.max(3000, rateLimitDelay()));
+      }
+      renderChat();
+    }
+  }
+}
+
+function renderChat() {
+  const panel = $('room-chat');
+  const joined = mode === 'online' && session && room?.joined && room.chatEnabled && !room.opponentLeft;
+  const available = joined && !room.chatClosed && room.chatAccepted?.[session.seat];
+  panel.hidden = !joined;
+  for (const id of ['chat-form', 'chat-messages', 'chat-mute']) $(id).hidden = !available;
+  $('chat-block-player').disabled = !joined || room.chatClosed || chatSafetyBusy;
+  $('chat-report-message').disabled = !joined || !room.chatAccepted?.[session.seat] || chatSafetyBusy;
+  $('chat-report-name').disabled = !joined || chatSafetyBusy;
+  if (joined && room.chatClosed) $('chat-status').textContent = t('chatPlayerBlocked');
+  $('chat-mute').setAttribute('aria-pressed', String(chatMuted));
+  $('chat-mute').textContent = t(chatMuted ? 'chatUnmute' : 'chatMute');
+  $('chat-form').querySelector('button').disabled = !chatConnected || chatMuted || chatSending || Boolean(rateLimitDelay());
+  if (available && !chatMuted && !chatStream && !chatRetry && !rateLimitDelay()) void connectChat(session);
+}
+
 function renderRoomExpiryWarning() {
   const warning = $('room-expiry-warning');
   const minutes = mode === 'online' && session ? room?.idleWarningMinutes : null;
@@ -231,7 +334,10 @@ function acceptRoom(next){
     renderRoomExpiryWarning();
     return;
   }
-  const oldMoves=room?.game.moves||0;room=next;game=room.game;onlineHealthy=true;
+  const oldMoves=room?.game.moves||0;
+  if (next.chatClosed && !room?.chatClosed) resetChat();
+  room=next;game=room.game;onlineHealthy=true;
+  if (room.opponentLeft) resetChat();
   if(game.moves>oldMoves)soundEffect();finishRound();render();
 }
 async function poll(){
@@ -271,7 +377,11 @@ async function enterRoom(joinCode){
     updateRoomStartStatus();
   }, 2500);
   try{
-    const data=await api(joinCode?`/${joinCode}/join`:'',{},null,{timeoutMs:75_000});if(expected!==generation)return;
+    const accepted = $('chat-accept').checked;
+    const name = accepted ? $('room-name').value.trim() : '';
+    const body = accepted ? { chatPolicy: CHAT_POLICY_VERSION, ...(name ? { name } : {}) } : {};
+    const data=await api(joinCode?`/${joinCode}/join`:'',body,null,{timeoutMs:75_000});if(expected!==generation)return;
+    resetChat();
     session={code:data.code,token:data.token,seat:data.seat};saveSession();room=null;counted=false;scores.online={O:0,X:0};onlineHealthy=true;acceptRoom(data.room);$('online-dialog').close();
     const url=new URL(location.href);url.searchParams.set('room',session.code);history.replaceState(null,'',url);poll();
   }catch(error){if(expected===generation&&error.message!=='rate_limited')$('online-error').textContent=t(error.name==='AbortError'?'roomConnectionTimeout':hasMessage(error.message)?error.message:'networkError');}
@@ -307,8 +417,72 @@ document.addEventListener('keydown',event=>{
 $('help').addEventListener('click',()=>$('help-dialog').showModal());$('privacy').addEventListener('click',()=>$('privacy-dialog').showModal());
 $('online-manage').addEventListener('click',()=>$('online-dialog').showModal());
 for(const button of document.querySelectorAll('.close-dialog'))button.addEventListener('click',()=>button.closest('dialog').close());
+$('chat-accept').addEventListener('change', event => { $('room-name').disabled = !event.target.checked; });
 $('create-room').addEventListener('click',()=>enterRoom());
 $('join-form').addEventListener('submit',event=>{event.preventDefault();const code=$('join-code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){$('online-error').textContent=t('emptyCode');return;}enterRoom(code);});
+async function chatSafetyAction(category) {
+  const auth = session;
+  if (!auth || chatSafetyBusy) return;
+  if (!confirm(t(category ? 'chatReportConfirm' : 'chatBlockConfirm'))) return;
+  chatSafetyBusy = true;
+  renderChat();
+  try {
+    const result = await api(`/${auth.code}/${category ? 'report' : 'block'}`, category ? { category } : {}, auth);
+    if (session !== auth) return;
+    if (category) $('chat-report-status').textContent = t('chatReported');
+    else acceptRoom(result);
+  } catch {
+    if (session === auth) $('chat-report-status').textContent = t('chatSafetyFailed');
+  } finally {
+    if (session === auth) {
+      chatSafetyBusy = false;
+      renderChat();
+    }
+  }
+}
+
+$('chat-block-player').addEventListener('click', () => chatSafetyAction());
+$('chat-report-message').addEventListener('click', () => chatSafetyAction('chat'));
+$('chat-report-name').addEventListener('click', () => chatSafetyAction('nickname'));
+$('chat-mute').addEventListener('click',()=>{
+  chatMuted = !chatMuted;
+  if (chatMuted) {
+    chatStream?.abort();
+    chatStream = undefined;
+    chatConnected = false;
+    clearTimeout(chatRetry);
+    chatRetry = undefined;
+    $('chat-messages').replaceChildren();
+    $('chat-status').textContent = '';
+  }
+  renderChat();
+});
+$('chat-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const auth = session;
+  const input = $('chat-text');
+  const text = input.value.trim();
+  if (!auth || !text || !chatConnected || chatSending || chatMuted || rateLimitDelay()) return;
+  chatSending = true;
+  $('chat-status').textContent = '';
+  renderChat();
+  try {
+    await api(`/${auth.code}/chat`, { text }, auth);
+    if (session !== auth || chatMuted || room?.opponentLeft) return;
+    addChatMessage(auth.seat, text);
+    if (input.value.trim() === text) input.value = '';
+  } catch (error) {
+    if (session === auth && !chatMuted) $('chat-status').textContent = t(
+      error.message === 'chat_blocked' ? 'chat_blocked' :
+        error.message === 'chat_slow_down' ? 'chatSlowDown' :
+        error.message === 'rate_limited' ? 'roomRateLimited' : 'chatUnavailable');
+  } finally {
+    if (session === auth) {
+      chatSending = false;
+      renderChat();
+    }
+  }
+});
 $('leave-room').addEventListener('click',async()=>{
   if(mode!=='online'||!session||busy||rateLimitDelay()||!confirm(t('leaveRoomConfirm')))return;
   const auth=session,expected=generation;
@@ -328,7 +502,7 @@ $('leave-room').addEventListener('click',async()=>{
   }
 });
 $('copy-link').addEventListener('click',async()=>{const url=new URL(nativeApp ? mobileApiOrigin : location.href);url.searchParams.set('room',session.code);try{await navigator.clipboard.writeText(url.href);toast(t('copied'));}catch{toast(t('copyFallback'));}});
-$('clear-data').addEventListener('click',()=>{if(adTransition||privacyOperation||adsState.privacyBusy)return;if(!confirm(t('clearConfirm')))return;ads.reset();adsState={mode:'disabled',age:'',privacyOptions:false};roundId=makeRoundId();cancelAI();generation++;clearTimeout(pollTimer);try{localStorage.removeItem(storageKey);sessionStorage.removeItem('threefold.room');}catch{/* Storage optional. */}busy=false;$('create-room').disabled=false;session=null;room=null;mode='ai';localGame=newGame();game=localGame;scores={ai:{O:0,X:0},local:{O:0,X:0},online:{O:0,X:0}};counted=false;sound=false;difficulty='medium';$('privacy-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);translate();render();toast(t('dataCleared'));});
+$('clear-data').addEventListener('click',()=>{if(adTransition||privacyOperation||adsState.privacyBusy)return;if(!confirm(t('clearConfirm')))return;ads.reset();adsState={mode:'disabled',age:'',privacyOptions:false};roundId=makeRoundId();cancelAI();generation++;clearTimeout(pollTimer);try{localStorage.removeItem(storageKey);sessionStorage.removeItem('threefold.room');}catch{/* Storage optional. */}busy=false;$('create-room').disabled=false;resetChat();session=null;room=null;mode='ai';localGame=newGame();game=localGame;scores={ai:{O:0,X:0},local:{O:0,X:0},online:{O:0,X:0}};counted=false;sound=false;difficulty='medium';$('privacy-dialog').close();const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);translate();render();toast(t('dataCleared'));});
 window.addEventListener('online',()=>{if(mode==='online')poll();render();});window.addEventListener('offline',()=>{onlineHealthy=false;render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='online')poll();});
 async function refreshAdsState(){adsState=await ads.state();translate();render();}

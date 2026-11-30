@@ -112,3 +112,23 @@ Szczegóły: [Android/build/E2E](docs/MOBILE.md), [jednorazowa konfiguracja Rend
 - [Analiza pierwotnego stanu](docs/ANALYSIS-2026-10-25.md).
 
 Workflowy są ograniczone do właściciela `kpok` na `main`. Wymagane ustawienia administracyjne dla forków, Pages i Google Play: [instrukcja bezpieczeństwa Actions](docs/WORKFLOW_SECURITY_PL.md).
+
+### Online chat moderation
+
+The manual Render deployment in GitHub Actions loads public dictionaries from
+the current source branches, combines and validates them, then sets
+`CHAT_BLOCKED_TERMS` on the Render service. The log records the source revisions
+and entry count. See the [source notices](docs/MODERATION_SOURCES.md) and
+[deployment setup](docs/GOOGLE_PLAY_TESTING.md#1-render-free).
+For a manual update in the Render dashboard, use the full JSON as the value
+and redeploy the service. The server reads the rules at startup. A missing, invalid, or empty configuration
+disables chat and custom nicknames. Free-form content also requires explicit
+enablement and a configured private report destination. Online rooms still
+work with default names.
+
+The server checks every configured language. It matches whole words and
+consecutive word sequences, ignoring case, Latin accents, and punctuation
+between words. Single-token Chinese and Japanese rules can match within a run
+of characters without spaces. The filter does not use fuzzy matching or
+infer intent. Rejected content is not relayed, and the server does not
+persist chat messages or log them as part of moderation.
