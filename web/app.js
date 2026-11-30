@@ -228,6 +228,7 @@ let chatRetry;
 let chatConnected = false;
 let chatMuted = false;
 let chatSending = false;
+let chatSafetyBusy = false;
 
 function resetChat() {
   chatStream?.abort();
@@ -238,6 +239,8 @@ function resetChat() {
   $('chat-messages').replaceChildren();
   $('chat-text').value = '';
   $('chat-status').textContent = '';
+  $('chat-report-status').textContent = '';
+  chatSafetyBusy = false;
 }
 
 function addChatMessage(seat, text) {
@@ -290,7 +293,7 @@ async function connectChat(auth) {
     if (chatStream === controller) {
       chatStream = undefined;
       chatConnected = false;
-      if (session === auth && room?.joined && room.chatEnabled && room.chatAccepted?.[auth.seat] && !room.opponentLeft && !chatMuted) {
+      if (session === auth && room?.joined && room.chatEnabled && !room.chatClosed && room.chatAccepted?.[auth.seat] && !room.opponentLeft && !chatMuted) {
         chatRetry = setTimeout(() => { chatRetry = undefined; renderChat(); }, Math.max(3000, rateLimitDelay()));
       }
       renderChat();
@@ -300,8 +303,14 @@ async function connectChat(auth) {
 
 function renderChat() {
   const panel = $('room-chat');
-  const available = mode === 'online' && session && room?.joined && room.chatEnabled && room.chatAccepted?.[session.seat] && !room.opponentLeft;
-  panel.hidden = !available;
+  const joined = mode === 'online' && session && room?.joined && room.chatEnabled && !room.opponentLeft;
+  const available = joined && !room.chatClosed && room.chatAccepted?.[session.seat];
+  panel.hidden = !joined;
+  for (const id of ['chat-form', 'chat-messages', 'chat-mute']) $(id).hidden = !available;
+  $('chat-block-player').disabled = !joined || room.chatClosed || chatSafetyBusy;
+  $('chat-report-message').disabled = !joined || !room.chatAccepted?.[session.seat] || chatSafetyBusy;
+  $('chat-report-name').disabled = !joined || chatSafetyBusy;
+  if (joined && room.chatClosed) $('chat-status').textContent = t('chatPlayerBlocked');
   $('chat-mute').setAttribute('aria-pressed', String(chatMuted));
   $('chat-mute').textContent = t(chatMuted ? 'chatUnmute' : 'chatMute');
   $('chat-form').querySelector('button').disabled = !chatConnected || chatMuted || chatSending || Boolean(rateLimitDelay());
@@ -325,7 +334,9 @@ function acceptRoom(next){
     renderRoomExpiryWarning();
     return;
   }
-  const oldMoves=room?.game.moves||0;room=next;game=room.game;onlineHealthy=true;
+  const oldMoves=room?.game.moves||0;
+  if (next.chatClosed && !room?.chatClosed) resetChat();
+  room=next;game=room.game;onlineHealthy=true;
   if (room.opponentLeft) resetChat();
   if(game.moves>oldMoves)soundEffect();finishRound();render();
 }
@@ -409,6 +420,30 @@ for(const button of document.querySelectorAll('.close-dialog'))button.addEventLi
 $('chat-accept').addEventListener('change', event => { $('room-name').disabled = !event.target.checked; });
 $('create-room').addEventListener('click',()=>enterRoom());
 $('join-form').addEventListener('submit',event=>{event.preventDefault();const code=$('join-code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){$('online-error').textContent=t('emptyCode');return;}enterRoom(code);});
+async function chatSafetyAction(category) {
+  const auth = session;
+  if (!auth || chatSafetyBusy) return;
+  if (!confirm(t(category ? 'chatReportConfirm' : 'chatBlockConfirm'))) return;
+  chatSafetyBusy = true;
+  renderChat();
+  try {
+    const result = await api(`/${auth.code}/${category ? 'report' : 'block'}`, category ? { category } : {}, auth);
+    if (session !== auth) return;
+    if (category) $('chat-report-status').textContent = t('chatReported');
+    else acceptRoom(result);
+  } catch {
+    if (session === auth) $('chat-report-status').textContent = t('chatSafetyFailed');
+  } finally {
+    if (session === auth) {
+      chatSafetyBusy = false;
+      renderChat();
+    }
+  }
+}
+
+$('chat-block-player').addEventListener('click', () => chatSafetyAction());
+$('chat-report-message').addEventListener('click', () => chatSafetyAction('chat'));
+$('chat-report-name').addEventListener('click', () => chatSafetyAction('nickname'));
 $('chat-mute').addEventListener('click',()=>{
   chatMuted = !chatMuted;
   if (chatMuted) {

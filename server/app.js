@@ -3,6 +3,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createChatReporter } from './chat-reports.js';
 import { CHAT_POLICY_VERSION } from '../web/chat-policy.js';
 import { loadModeration } from './moderation.js';
 import { newGame, other, play } from '../web/engine.js';
@@ -45,15 +46,17 @@ async function jsonBody(req) {
 
 /** Single-process authoritative room service. All mutations run synchronously after body parsing. */
 export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
-  rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS }={}) {
+  rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS,
+  reportChat=createChatReporter(process.env.CHAT_REPORT_WEBHOOK_URL) }={}) {
   const moderation=loadModeration(blockedTerms);
+  const chatEnabled=Boolean(moderation && reportChat);
   const rooms=new Map(), buckets=new Map();
   const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
   function snapshot(room) {
     const remainingMs = expiresAt(room) - now();
     const idleWarningMinutes = remainingMs <= 5*60*1000 ? Math.max(1, Math.ceil(remainingMs / 60_000)) : null;
     return { code:room.code, game:room.game, revision:room.revision, joined:!!(room.tokens.O && room.tokens.X),
-      rematch:{...room.rematch}, idleWarningMinutes, chatEnabled:!!moderation, chatAccepted:{...room.chatAccepted}, names:{...room.names}, opponentLeft:room.opponentLeft };
+      rematch:{...room.rematch}, idleWarningMinutes, filterConfigured:!!moderation, chatEnabled, chatClosed:room.chatClosed, chatAccepted:{...room.chatAccepted}, names:room.chatClosed?{O:'',X:''}:{...room.names}, opponentLeft:room.opponentLeft };
   }
   function removeRoom(code, room) {
     rooms.delete(code);
@@ -68,7 +71,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
     }
     const name=body.name.trim();
     if (name && body.chatPolicy !== CHAT_POLICY_VERSION) fail(403, 'chat_terms_required');
-    if (name && !moderation) fail(503, 'moderation_unavailable');
+    if (name && !chatEnabled) fail(503, 'moderation_unavailable');
     if (name && moderation.blocks(name)) fail(422, 'name_blocked');
     return name;
   }
@@ -110,7 +113,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
       }
       const originHeader = req.headers.origin;
       const nativeOrigin = originHeader === 'https://localhost' || originHeader === 'capacitor://localhost';
-      const roomRoute = /^\/api\/rooms(?:\/[A-Z2-9]{6}(?:\/(?:join|moves|rematch|leave|chat))?)?$/.test(url.pathname);
+      const roomRoute = /^\/api\/rooms(?:\/[A-Z2-9]{6}(?:\/(?:join|moves|rematch|leave|chat|block|report))?)?$/.test(url.pathname);
       const allowNative = nativeOrigin && roomRoute;
       if (allowNative) {
         res.setHeader('Access-Control-Allow-Origin', originHeader);
@@ -151,12 +154,12 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         if(rooms.size>=maxRooms) fail(503,'rooms_full');
         let roomCode;do {roomCode=code();}while(rooms.has(roomCode));
         const room={code:roomCode,tokens:{O:token(),X:null},names:{O:name,X:''},opponentLeft:false,
-          chatAccepted:{O:body.chatPolicy === CHAT_POLICY_VERSION,X:false},streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
+          chatClosed:false, reportState:new Map(), chatAccepted:{O:body.chatPolicy === CHAT_POLICY_VERSION,X:false},streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
           rematch:{O:false,X:false},receipts:new Map(),createdAt:now(),updatedAt:now()};
         rooms.set(roomCode,room);
         return send(res,201,{code:roomCode,token:room.tokens.O,seat:'O',room:snapshot(room)});
       }
-      const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})(?:\/(join|moves|rematch|leave|chat))?$/);
+      const match=url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})(?:\/(join|moves|rematch|leave|chat|block|report))?$/);
       if(!match) fail(404,'not_found');
       const [,roomCode,action]=match;
       let body;
@@ -188,9 +191,42 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         }
         return send(res,200,{ok:true});
       }
+      if (action === 'block' || action === 'report') {
+        if (req.method !== 'POST') fail(405, 'method_not_allowed');
+        const peer = other(seat);
+        if (!room.tokens[peer] && !room.opponentLeft) fail(409, 'chat_unavailable');
+        if (action === 'block') {
+          if (Object.keys(body).length) fail(400, 'invalid_body');
+          if (!room.chatClosed) {
+            room.chatClosed = true;
+            room.revision++;
+            for (const stream of room.streams.values()) stream.end();
+            room.streams.clear();
+          }
+          return send(res, 200, snapshot(room));
+        }
+        if (Object.keys(body).length !== 1 || !['chat', 'nickname'].includes(body.category)) fail(400, 'invalid_body');
+        if (!chatEnabled) fail(503, 'report_unavailable');
+        const existing = room.reportState.get(seat);
+        if (existing?.sent) return send(res, 200, { ok:true });
+        if (existing?.pending) fail(409, 'report_pending');
+        const report = existing ?? { id:randomBytes(12).toString('hex'), category:body.category };
+        report.pending = true;
+        room.reportState.set(seat, report);
+        try {
+          await reportChat({ id:report.id, category:report.category, room:room.code, reportedSeat:peer });
+          report.sent = true;
+        } catch {
+          fail(503, 'report_unavailable');
+        } finally {
+          report.pending = false;
+        }
+        return send(res, 200, { ok:true });
+      }
       if(action==='chat'){
         if(room.opponentLeft) fail(409,'room_not_found');
-        if(!moderation) fail(503,'moderation_unavailable');
+        if(!chatEnabled) fail(503,'moderation_unavailable');
+        if(room.chatClosed) fail(403,'player_blocked');
         if(!room.chatAccepted[seat]) fail(403,'chat_terms_required');
         if(req.method==='GET'){
           const previous=room.streams.get(seat);

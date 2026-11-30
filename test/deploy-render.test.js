@@ -21,7 +21,7 @@ function scenario({ configBody = configBodyDefault, malformedArray = false, conf
     }
     if (String(url).endsWith('/env-vars/CHAT_BLOCKED_TERMS')) return new Response(configBody, { status: saveStatus });
     if (String(url).endsWith('/api/rooms')) return Response.json({
-      code: 'ABC234', token: 'b'.repeat(64), room: { chatEnabled },
+      code: 'ABC234', token: 'b'.repeat(64), room: { filterConfigured: chatEnabled },
     }, { status: 201 });
     if (String(url).endsWith('/leave')) return Response.json({ ok: true });
     if (String(url).endsWith('/health')) body = { ok: healthy };

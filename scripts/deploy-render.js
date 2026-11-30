@@ -93,7 +93,7 @@ async function verifyModeration(base, request) {
     const { code, token, room } = await response.json();
     if (!/^[A-Z2-9]{6}$/.test(code ?? '') || !/^[a-f0-9]{64}$/.test(token ?? '')) throw new Error();
     const cleanup = await post(`/api/rooms/${code}/leave`, { Authorization: `Bearer ${token}` });
-    if (!cleanup.ok || room?.chatEnabled !== true) throw new Error();
+    if (!cleanup.ok || room?.filterConfigured !== true) throw new Error();
     await cleanup.body?.cancel();
   } catch {
     throw new DeployError('Moderation smoke check failed');
@@ -104,7 +104,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const { id, revisions, count } = await deployRender(process.env);
     console.log(`Imported ${count} moderation entries from ${revisions.map(({ repo, sha }) => `${repo}@${sha}`).join(', ')}.`);
-    console.log(`Render deployment ${id} is live and moderation is enabled.`);
+    console.log(`Render deployment ${id} is live and the moderation dictionary is loaded.`);
   } catch (error) {
     console.error(error instanceof DeployError ? error.message : 'Render deployment request failed.');
     process.exitCode = 1;
