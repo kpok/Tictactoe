@@ -54,11 +54,13 @@ export function languageFromPreferences(preferences = []) {
 }
 const roomConnectionMessages = {
   en: {
+    roomRateLimited: 'Too many requests. Try again in a moment.',
     roomConnecting: 'Connecting to the game server…',
     roomServerStarting: 'Waiting for the server. It may be starting up. This can take about a minute.',
     roomConnectionTimeout: 'The server did not respond. Check your connection and try again.',
   },
   pl: {
+    roomRateLimited: 'Zbyt wiele żądań do serwera. Spróbuj ponownie za chwilę.',
     roomConnecting: 'Łączenie z serwerem gry…',
     roomServerStarting: 'Czekamy na serwer. Może się właśnie uruchamiać. To może potrwać około minuty.',
     roomConnectionTimeout: 'Serwer nie odpowiedział. Sprawdź połączenie i spróbuj ponownie.',

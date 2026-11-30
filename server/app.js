@@ -82,6 +82,7 @@ export function createApp({ roomTtlMs=30*60*1000, maxRooms=1000, now=Date.now,
       if (allowNative) {
         res.setHeader('Access-Control-Allow-Origin', originHeader);
         res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Expose-Headers', 'Retry-After');
         if (req.method === 'OPTIONS') {
           const method = req.headers['access-control-request-method'];
           const headers = String(req.headers['access-control-request-headers'] || '')

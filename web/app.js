@@ -50,6 +50,20 @@ function soundEffect(win=false) {
 }
 function cancelAI(){generation++;if(worker){worker.terminate();worker=null;}pendingId++;}
 let roomStartStatus = null;
+let rateLimitedUntil = 0;
+let rateLimitTimer;
+
+const rateLimitDelay = () => Math.max(0, rateLimitedUntil - Date.now());
+
+function applyRateLimit(retryAfter) {
+  const value = retryAfter?.trim() ?? '';
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  const wait = Number.isFinite(delay) ? Math.max(1000, delay) : 15_000;
+  rateLimitedUntil = Math.max(rateLimitedUntil, Date.now() + Math.min(wait, 2_147_483_647));
+  clearTimeout(rateLimitTimer);
+  rateLimitTimer = setTimeout(render, rateLimitDelay());
+  render();
+}
 
 function translate(){
   updateRoomStartStatus();
@@ -114,7 +128,7 @@ function render(){
   $('o-score').textContent=scores[mode].O;$('x-score').textContent=scores[mode].X;
   $('o-turn').classList.toggle('active',!ended&&game.turn==='O');$('x-turn').classList.toggle('active',!ended&&game.turn==='X');
   let status=ended?t('ended'):activeAI?t(aiUnavailable?'aiError':'thinking'):mode==='ai'?t('yourTurn'):`${t('turn')} ${game.turn}`;
-  if(mode==='online')status=!session?t('connect'):!navigator.onLine?t('offline'):!onlineHealthy?t('reconnecting'):!room?t('reconnecting'):!room.joined?t('waiting'):busy?t('pending'):ended?t('ended'):game.turn===session.seat?t('yourTurn'):t('theirTurn');
+  if(mode==='online')status=rateLimitDelay()?t('roomRateLimited'):!session?t('connect'):!navigator.onLine?t('offline'):!onlineHealthy?t('reconnecting'):!room?t('reconnecting'):!room.joined?t('waiting'):busy?t('pending'):ended?t('ended'):game.turn===session.seat?t('yourTurn'):t('theirTurn');
   $('turn-status').textContent=status;$('turn-status').classList.toggle('x',game.turn==='X');
   const focusIndex=document.activeElement?.dataset?.index;
   const board=$('board');board.replaceChildren();
@@ -123,7 +137,7 @@ function render(){
     const oldest=p&&game.queues[p].length===3&&game.queues[p][0]===i;
     button.classList.toggle('oldest',!!oldest);button.classList.toggle('win',game.line.includes(i));
     button.setAttribute('aria-label',`${t('square')} ${i+1}: ${p||t('empty')}${oldest?`, ${t('fades')}`:''}`);
-    button.disabled=adTransition||!!p||ended||activeAI||(mode==='online'&&(!session||!room?.joined||!onlineHealthy||busy||!navigator.onLine||game.turn!==session.seat));
+    button.disabled=adTransition||!!p||ended||activeAI||(mode==='online'&&(!session||!room?.joined||!onlineHealthy||rateLimitDelay()||busy||!navigator.onLine||game.turn!==session.seat));
     if(p){button.innerHTML=markSVG(p);const age=document.createElement('span');age.className='mark-age';age.textContent=String(game.queues[p].indexOf(i)+1);age.setAttribute('aria-hidden','true');button.append(age);}
     button.addEventListener('click',()=>move(i));board.append(button);
   }
@@ -187,9 +201,14 @@ function setMode(next){
   render();
 }
 async function api(path,body,auth=session,{timeoutMs=7000}={}){
+  if (rateLimitDelay()) throw new Error('rate_limited');
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
   try{
     const response=await fetch(`${nativeApp ? mobileApiOrigin : "."}/api/rooms${path}`,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
+    if (response.status === 429) {
+      applyRateLimit(response.headers.get('Retry-After'));
+      throw new Error('rate_limited');
+    }
     let data;try{data=await response.json();}catch{throw new Error('serviceUnavailable');}
     if(!response.ok)throw new Error(data.error||'networkError');return data;
   }finally{clearTimeout(timeout);}
@@ -203,22 +222,29 @@ function acceptRoom(next){
 }
 async function poll(){
   clearTimeout(pollTimer);if(mode!=='online'||!session)return;
+  const delay = rateLimitDelay();
+  if (delay) {
+    pollTimer = setTimeout(poll, delay);
+    return;
+  }
   const expected=generation,auth=session,ticket=++pollSequence;
   try{const next=await api(`/${auth.code}`,undefined,auth);if(expected!==generation||session!==auth||ticket!==pollSequence)return;acceptRoom(next);}
   catch(error){if(expected!==generation||session!==auth||ticket!==pollSequence)return;onlineHealthy=false;render();
     if(['room_not_found','unauthorized'].includes(error.message)){toast(t(error.message));$('online-error').textContent=t(error.message);session=null;room=null;saveSession();render();return;}
   }
-  if(expected===generation&&session===auth&&ticket===pollSequence)pollTimer=setTimeout(poll,onlineHealthy?1000:3000);
+  if(expected===generation&&session===auth&&ticket===pollSequence)pollTimer=setTimeout(poll,Math.max(rateLimitDelay(),onlineHealthy?1000:3000));
 }
 function updateRoomStartStatus() {
   const active = roomStartStatus?.generation === generation;
-  $('online-progress').textContent = active ? t(roomStartStatus.key) : '';
-  $('join-form').querySelector('button[type=submit]').disabled = active;
+  const limited = rateLimitDelay() > 0;
+  $('online-progress').textContent = limited ? t('roomRateLimited') : active ? t(roomStartStatus.key) : '';
+  $('create-room').disabled = active || limited;
+  $('join-form').querySelector('button[type=submit]').disabled = active || limited;
 }
 
 async function enterRoom(joinCode){
   if(!onlineAvailable)return;
-  if(busy)return;busy=true;$('online-error').textContent='';$('create-room').disabled=true;clearTimeout(pollTimer);const expected=++generation;
+  if(busy||rateLimitDelay())return;busy=true;$('online-error').textContent='';$('create-room').disabled=true;clearTimeout(pollTimer);const expected=++generation;
   roomStartStatus = { generation: expected, key: 'roomConnecting' };
   updateRoomStartStatus();
   const wakeHint = setTimeout(() => {
@@ -230,11 +256,11 @@ async function enterRoom(joinCode){
     const data=await api(joinCode?`/${joinCode}/join`:'',{},null,{timeoutMs:75_000});if(expected!==generation)return;
     session={code:data.code,token:data.token,seat:data.seat};saveSession();room=null;counted=false;scores.online={O:0,X:0};onlineHealthy=true;acceptRoom(data.room);$('online-dialog').close();
     const url=new URL(location.href);url.searchParams.set('room',session.code);history.replaceState(null,'',url);poll();
-  }catch(error){if(expected===generation)$('online-error').textContent=t(error.name==='AbortError'?'roomConnectionTimeout':hasMessage(error.message)?error.message:'networkError');}
+  }catch(error){if(expected===generation&&error.message!=='rate_limited')$('online-error').textContent=t(error.name==='AbortError'?'roomConnectionTimeout':hasMessage(error.message)?error.message:'networkError');}
   finally{clearTimeout(wakeHint);if(roomStartStatus?.generation===expected){roomStartStatus=null;updateRoomStartStatus();}if(expected===generation){busy=false;$('create-room').disabled=false;render();if(session)poll();}}
 }
 async function sendRoomAction(action,extra={}){
-  if(busy||!session||!room||!onlineHealthy)return;
+  if(busy||!session||!room||!onlineHealthy||rateLimitDelay())return;
   const expected=generation,auth=session;busy=true;render();
   try{
     const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)), byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -243,7 +269,7 @@ async function sendRoomAction(action,extra={}){
     try{next=await api(`/${auth.code}/${action}`,body,auth);}
     catch(error){if(!(hasMessage(error.message))&&expected===generation)next=await api(`/${auth.code}/${action}`,body,auth);else throw error;}
     if(expected===generation&&session===auth)acceptRoom(next);
-  }catch(error){if(expected===generation){toast(t(hasMessage(error.message)?error.message:'networkError'));}}
+  }catch(error){if(expected===generation&&error.message!=='rate_limited'){toast(t(hasMessage(error.message)?error.message:'networkError'));}}
   finally{if(expected===generation){busy=false;render();poll();}}
 }
 document.querySelectorAll('[data-mode]').forEach(el=>el.addEventListener('click',()=>setMode(el.dataset.mode)));
