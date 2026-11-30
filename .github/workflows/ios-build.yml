@@ -2,7 +2,7 @@ name: iOS · unsigned device archive
 
 on:
   push:
-    branches: [main, mobile-render-ios]
+    branches: [main, mobile-render-ios, nearby-connections]
   workflow_dispatch:
 
 permissions: {}
@@ -16,7 +16,7 @@ jobs:
       github.actor_id == '10676481' &&
       github.actor == 'kpok' &&
       github.triggering_actor == 'kpok' &&
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mobile-render-ios') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/mobile-render-ios' || github.ref == 'refs/heads/nearby-connections') &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read

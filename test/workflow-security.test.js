@@ -18,6 +18,7 @@ test('removing any identity, branch or event restriction fails the policy',()=>{
   for(const key of Object.keys(ownerContext().github)){
     mutate(w=>{const j=w['ci-pipeline.yml'].jobs['build-and-unit-tests'];
       if(key==='event_name')j.if=j.if.replace(/\(github.event_name[^)]+\)/,"github.actor == 'kpok'");
+      else if(key==='ref')j.if=j.if.replace(/\(github\.ref[^)]+\) &&\s*/, '');
       else j.if=j.if.replace(new RegExp(`github\\.${key} == '[^']+' &&\\s*`),'');
     });
   }
