@@ -3,6 +3,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { CHAT_POLICY_VERSION } from '../web/chat-policy.js';
 import { loadModeration } from './moderation.js';
 import { newGame, other, play } from '../web/engine.js';
 
@@ -52,7 +53,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
     const remainingMs = expiresAt(room) - now();
     const idleWarningMinutes = remainingMs <= 5*60*1000 ? Math.max(1, Math.ceil(remainingMs / 60_000)) : null;
     return { code:room.code, game:room.game, revision:room.revision, joined:!!(room.tokens.O && room.tokens.X),
-      rematch:{...room.rematch}, idleWarningMinutes, chatEnabled:!!moderation, names:{...room.names}, opponentLeft:room.opponentLeft };
+      rematch:{...room.rematch}, idleWarningMinutes, chatEnabled:!!moderation, chatAccepted:{...room.chatAccepted}, names:{...room.names}, opponentLeft:room.opponentLeft };
   }
   function removeRoom(code, room) {
     rooms.delete(code);
@@ -60,12 +61,13 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
     room.streams.clear();
   }
   function readName(body) {
-    if (Object.keys(body).some(key => key !== 'name')) fail(400, 'invalid_body');
+    if (Object.keys(body).some(key => key !== 'name' && key !== 'chatPolicy')) fail(400, 'invalid_body');
     if (!Object.hasOwn(body, 'name')) return '';
     if (typeof body.name !== 'string' || body.name.length > 24 || /[\p{C}]/u.test(body.name)) {
       fail(400, 'invalid_body');
     }
     const name=body.name.trim();
+    if (name && body.chatPolicy !== CHAT_POLICY_VERSION) fail(403, 'chat_terms_required');
     if (name && !moderation) fail(503, 'moderation_unavailable');
     if (name && moderation.blocks(name)) fail(422, 'name_blocked');
     return name;
@@ -144,11 +146,12 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         if(!allowNative && req.headers['sec-fetch-site']==='cross-site') fail(403,'origin_forbidden');
       }
       if(url.pathname==='/api/rooms' && req.method==='POST') {
-        const name=readName(await jsonBody(req));
+        const body=await jsonBody(req);
+        const name=readName(body);
         if(rooms.size>=maxRooms) fail(503,'rooms_full');
         let roomCode;do {roomCode=code();}while(rooms.has(roomCode));
         const room={code:roomCode,tokens:{O:token(),X:null},names:{O:name,X:''},opponentLeft:false,
-          streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
+          chatAccepted:{O:body.chatPolicy === CHAT_POLICY_VERSION,X:false},streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
           rematch:{O:false,X:false},receipts:new Map(),createdAt:now(),updatedAt:now()};
         rooms.set(roomCode,room);
         return send(res,201,{code:roomCode,token:room.tokens.O,seat:'O',room:snapshot(room)});
@@ -165,7 +168,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         const name=readName(body);
         if(room.opponentLeft) fail(404,'room_not_found');
         if(room.tokens.X) fail(409,'room_full');
-        room.tokens.X=token();room.names.X=name;room.updatedAt=now();room.revision++;
+        room.tokens.X=token();room.names.X=name;room.chatAccepted.X=body.chatPolicy === CHAT_POLICY_VERSION;room.updatedAt=now();room.revision++;
         return send(res,200,{code:roomCode,token:room.tokens.X,seat:'X',room:snapshot(room)});
       }
       const bearer=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
@@ -188,6 +191,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
       if(action==='chat'){
         if(room.opponentLeft) fail(409,'room_not_found');
         if(!moderation) fail(503,'moderation_unavailable');
+        if(!room.chatAccepted[seat]) fail(403,'chat_terms_required');
         if(req.method==='GET'){
           const previous=room.streams.get(seat);
           room.streams.set(seat,res);

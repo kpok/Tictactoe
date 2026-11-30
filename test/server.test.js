@@ -157,7 +157,7 @@ const blockedTerms = JSON.stringify({
 test('unconfigured or invalid moderation disables chat and custom names while rooms remain available', async t => {
   for (const blockedTerms of ['', '{broken']) {
     const { call, create, join } = await setup(t, { blockedTerms });
-    assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest' } })).data.error,
+    assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest', chatPolicy: 1 } })).data.error,
       'moderation_unavailable');
     const host = await create();
     const guest = await join(host.code);
@@ -170,13 +170,14 @@ test('unconfigured or invalid moderation disables chat and custom names while ro
 
 test('private chat sends live only and leaving removes the room after the last player', async t => {
   const {base,call}=await setup(t, { blockedTerms });
-  const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT' } });
+  const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT', chatPolicy: 1 } });
   assert.equal(rejected.status, 422);
   assert.deepEqual(rejected.data, { error: 'name_blocked' });
-  const a=(await call('/api/rooms',{method:'POST',body:{name:'Karol'}})).data;
+  assert.equal((await call('/api/rooms', {method:'POST', body:{name:'Guest'}})).data.error, 'chat_terms_required');
+  const a=(await call('/api/rooms',{method:'POST',body:{chatPolicy:1,name:'Karol'}})).data;
   const path=`/api/rooms/${a.code}`;
-  assert.equal((await call(path+'/join', {method:'POST', body:{name:'purple-robot'}})).data.error, 'name_blocked');
-  const b=(await call(path+'/join',{method:'POST',body:{name:'Guest'}})).data;
+  assert.equal((await call(path+'/join', {method:'POST', body:{chatPolicy:1,name:'purple-robot'}})).data.error, 'name_blocked');
+  const b=(await call(path+'/join',{method:'POST',body:{chatPolicy:1,name:'Guest'}})).data;
   assert.deepEqual(b.room.names,{O:'Karol',X:'Guest'});
   const post=(suffix,who,body={})=>call(path+suffix,{method:'POST',token:who.token,body});
   assert.equal((await post('/chat',a,{text:'do not queue'})).data.error,'chat_unavailable');
@@ -206,4 +207,14 @@ test('private chat sends live only and leaving removes the room after the last p
   } finally {
     await reader.cancel();
   }
+});
+
+
+test('a player who has not accepted the rules cannot open or send to chat', async t => {
+  const { call, create, join } = await setup(t, { blockedTerms });
+  const host = await create();
+  await join(host.code);
+  const path = `/api/rooms/${host.code}/chat`;
+  assert.equal((await call(path, {token:host.token})).data.error, 'chat_terms_required');
+  assert.equal((await call(path, {method:'POST',token:host.token,body:{text:'Hello'}})).data.error, 'chat_terms_required');
 });

@@ -1,3 +1,4 @@
+import { CHAT_POLICY_VERSION } from './chat-policy.js';
 import { installNearby } from './nearby-ui.js';
 import { mobileApiOrigin } from './mobile-config.js';
 import { createAds } from './ads.js';
@@ -289,7 +290,7 @@ async function connectChat(auth) {
     if (chatStream === controller) {
       chatStream = undefined;
       chatConnected = false;
-      if (session === auth && room?.joined && room.chatEnabled !== false && !room.opponentLeft && !chatMuted) {
+      if (session === auth && room?.joined && room.chatEnabled && room.chatAccepted?.[auth.seat] && !room.opponentLeft && !chatMuted) {
         chatRetry = setTimeout(() => { chatRetry = undefined; renderChat(); }, Math.max(3000, rateLimitDelay()));
       }
       renderChat();
@@ -299,7 +300,7 @@ async function connectChat(auth) {
 
 function renderChat() {
   const panel = $('room-chat');
-  const available = mode === 'online' && session && room?.joined && room.chatEnabled !== false && !room.opponentLeft;
+  const available = mode === 'online' && session && room?.joined && room.chatEnabled && room.chatAccepted?.[session.seat] && !room.opponentLeft;
   panel.hidden = !available;
   $('chat-mute').setAttribute('aria-pressed', String(chatMuted));
   $('chat-mute').textContent = t(chatMuted ? 'chatUnmute' : 'chatMute');
@@ -365,8 +366,10 @@ async function enterRoom(joinCode){
     updateRoomStartStatus();
   }, 2500);
   try{
-    const name = $('room-name').value.trim();
-    const data=await api(joinCode?`/${joinCode}/join`:'',name?{name}:{},null,{timeoutMs:75_000});if(expected!==generation)return;
+    const accepted = $('chat-accept').checked;
+    const name = accepted ? $('room-name').value.trim() : '';
+    const body = accepted ? { chatPolicy: CHAT_POLICY_VERSION, ...(name ? { name } : {}) } : {};
+    const data=await api(joinCode?`/${joinCode}/join`:'',body,null,{timeoutMs:75_000});if(expected!==generation)return;
     resetChat();
     session={code:data.code,token:data.token,seat:data.seat};saveSession();room=null;counted=false;scores.online={O:0,X:0};onlineHealthy=true;acceptRoom(data.room);$('online-dialog').close();
     const url=new URL(location.href);url.searchParams.set('room',session.code);history.replaceState(null,'',url);poll();
@@ -403,6 +406,7 @@ document.addEventListener('keydown',event=>{
 $('help').addEventListener('click',()=>$('help-dialog').showModal());$('privacy').addEventListener('click',()=>$('privacy-dialog').showModal());
 $('online-manage').addEventListener('click',()=>$('online-dialog').showModal());
 for(const button of document.querySelectorAll('.close-dialog'))button.addEventListener('click',()=>button.closest('dialog').close());
+$('chat-accept').addEventListener('change', event => { $('room-name').disabled = !event.target.checked; });
 $('create-room').addEventListener('click',()=>enterRoom());
 $('join-form').addEventListener('submit',event=>{event.preventDefault();const code=$('join-code').value.trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(code)){$('online-error').textContent=t('emptyCode');return;}enterRoom(code);});
 $('chat-mute').addEventListener('click',()=>{
