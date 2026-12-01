@@ -7,7 +7,7 @@ const env = { GITHUB_SHA: sha, RENDER_API_KEY: 'fake', RENDER_SERVICE_ID: 'srv-t
 
 const configBodyDefault = 'syntetyczny żółty robot';
 
-function scenario({ configBody = configBodyDefault, malformedArray = false, configStatus = 200, saveStatus = 200, chatEnabled = true, statuses = ['queued', 'live'], commit = sha, plan = 'free', healthy = true } = {}) {
+function scenario({ configBody = configBodyDefault, malformedArray = false, configStatus = 200, saveStatus = 200, chatEnabled = false, filterConfigured = true, statuses = ['queued', 'live'], commit = sha, plan = 'free', healthy = true } = {}) {
   const calls = [];
   const request = async (url, options) => {
     calls.push({ url: String(url), options });
@@ -19,9 +19,9 @@ function scenario({ configBody = configBodyDefault, malformedArray = false, conf
       }
       return new Response(configBody);
     }
-    if (String(url).endsWith('/env-vars/CHAT_BLOCKED_TERMS')) return new Response(configBody, { status: saveStatus });
+    if (String(url).includes('/env-vars/')) return new Response(configBody, { status: saveStatus });
     if (String(url).endsWith('/api/rooms')) return Response.json({
-      code: 'ABC234', token: 'b'.repeat(64), room: { filterConfigured: chatEnabled },
+      code: 'ABC234', token: 'b'.repeat(64), room: { filterConfigured, chatEnabled, chatAccepted: { O:chatEnabled } },
     }, { status: 201 });
     if (String(url).endsWith('/leave')) return Response.json({ ok: true });
     if (String(url).endsWith('/health')) body = { ok: healthy };
@@ -68,7 +68,8 @@ test('rejects the wrong revision, failed deploys, timeouts and unhealthy service
     [{ statuses: ['build_failed'] }, /deployment failed/],
     [{ statuses: ['queued', 'queued'] }, /Timed out/],
     [{ healthy: false }, /health check failed/],
-    [{ chatEnabled: false }, /Moderation smoke check failed/],
+    [{ filterConfigured: false }, /Moderation smoke check failed/],
+    [{ chatEnabled: true }, /Moderation smoke check failed/],
   ]) {
     await assert.rejects(deployRender(env, scenario(input).options), expected);
   }
@@ -92,5 +93,29 @@ test('stops before deployment on public source and env update errors', async () 
 
 test('reports saved config and deploy ID when deploy fails after the environment update', async () => {
   const { options } = scenario({ statuses: ['build_failed'] });
-  await assert.rejects(deployRender(env, options), /CHAT_BLOCKED_TERMS was saved. Check dep-test/);
+  await assert.rejects(deployRender(env, options), /Render settings were saved. Check dep-test/);
+});
+
+
+test('chat credentials are required only for activation and are sent exclusively to the target Render settings', async () => {
+  const enabled = { ...env, CHAT_FREEFORM_ENABLED: 'true' };
+  const secretUrl = 'https://hook.example/secret-url';
+  const secretKey = 'test-secret-key';
+  const { calls, options } = scenario({ chatEnabled: true });
+  await assert.rejects(deployRender(enabled, options), /Missing or invalid CHAT_REPORT_WEBHOOK_URL/);
+  await assert.rejects(deployRender({ ...enabled, CHAT_REPORT_WEBHOOK_URL: secretUrl }, options), /Missing or invalid CHAT_REPORT_WEBHOOK_API_KEY/);
+  assert.equal(calls.length, 0);
+  const credentials = { ...enabled, CHAT_REPORT_WEBHOOK_URL: secretUrl, CHAT_REPORT_WEBHOOK_API_KEY: secretKey };
+  await assert.rejects(deployRender(credentials, options), /read-only chat suspension store/);
+  assert.equal(calls.length, 0);
+  const redisUrl = 'https://redis.example';
+  const readToken = 'test-redis-read-token';
+  await deployRender({ ...credentials, CHAT_SUSPENSIONS_REDIS_URL: redisUrl, CHAT_SUSPENSIONS_REDIS_READ_TOKEN: readToken }, options);
+  const smoke = calls.find(call => call.url.endsWith('/api/rooms'));
+  assert.match(JSON.parse(smoke.options.body).installationCredential, /^[a-f0-9]{64}$/);
+  for (const [secret, setting] of [[secretUrl, 'CHAT_REPORT_WEBHOOK_URL'], [secretKey, 'CHAT_REPORT_WEBHOOK_API_KEY'], [redisUrl, 'CHAT_SUSPENSIONS_REDIS_URL'], [readToken, 'CHAT_SUSPENSIONS_REDIS_READ_TOKEN']]) {
+    const destinations = calls.filter(call => call.options.body?.includes(secret));
+    assert.deepEqual(destinations.map(call => call.url), [`https://api.render.com/v1/services/srv-test/env-vars/${setting}`]);
+  }
+  assert.equal(JSON.parse(calls.find(call => call.url.endsWith('/env-vars/CHAT_FREEFORM_ENABLED')).options.body).value, 'true');
 });

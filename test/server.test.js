@@ -1,10 +1,11 @@
+import { installationReference } from '../server/chat-suspensions.js';
 import test from 'node:test';
 import http from 'node:http';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 
 async function setup(t, options={}) {
-  const server=createApp(options);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const server=createApp({ suspensions:{remaining:async () => 0}, ...options });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const base=`http://127.0.0.1:${server.address().port}`;
   const call=async(url,{method='GET',token,body,headers={}}={})=>{
@@ -147,6 +148,7 @@ test('room warns after ten minutes, ignores polling and resets after a real move
   assert.equal((await poll(guest.token)).status, 404);
 });
 
+const credential = 'a'.repeat(64);
 const blockedTerms = JSON.stringify({
   schemaVersion: 1,
   version: 'test',
@@ -157,7 +159,7 @@ const blockedTerms = JSON.stringify({
 test('unconfigured or invalid moderation disables chat and custom names while rooms remain available', async t => {
   for (const blockedTerms of ['', '{broken']) {
     const { call, create, join } = await setup(t, { blockedTerms, allowFreeform:true, reportChat: async () => {} });
-    assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest', chatPolicy: 1 } })).data.error,
+    assert.equal((await call('/api/rooms', { method: 'POST', body: { name: 'Guest', chatPolicy: 1, installationCredential: credential } })).data.error,
       'moderation_unavailable');
     const host = await create();
     const guest = await join(host.code);
@@ -170,14 +172,14 @@ test('unconfigured or invalid moderation disables chat and custom names while ro
 
 test('private chat sends live only and leaving removes the room after the last player', async t => {
   const {base,call}=await setup(t, { blockedTerms, allowFreeform:true, reportChat: async () => {} });
-  const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT', chatPolicy: 1 } });
+  const rejected = await call('/api/rooms', { method: 'POST', body: { name: 'ZOLTYBOT', chatPolicy: 1, installationCredential: credential } });
   assert.equal(rejected.status, 422);
   assert.deepEqual(rejected.data, { error: 'name_blocked' });
   assert.equal((await call('/api/rooms', {method:'POST', body:{name:'Guest'}})).data.error, 'chat_terms_required');
-  const a=(await call('/api/rooms',{method:'POST',body:{chatPolicy:1,name:'Karol'}})).data;
+  const a=(await call('/api/rooms',{method:'POST',body:{chatPolicy:1,installationCredential:credential,name:'Karol'}})).data;
   const path=`/api/rooms/${a.code}`;
-  assert.equal((await call(path+'/join', {method:'POST', body:{chatPolicy:1,name:'purple-robot'}})).data.error, 'name_blocked');
-  const b=(await call(path+'/join',{method:'POST',body:{chatPolicy:1,name:'Guest'}})).data;
+  assert.equal((await call(path+'/join', {method:'POST', body:{chatPolicy:1,installationCredential:credential,name:'purple-robot'}})).data.error, 'name_blocked');
+  const b=(await call(path+'/join',{method:'POST',body:{chatPolicy:1,installationCredential:credential,name:'Guest'}})).data;
   assert.deepEqual(b.room.names,{O:'Karol',X:'Guest'});
   const post=(suffix,who,body={})=>call(path+suffix,{method:'POST',token:who.token,body});
   assert.equal((await post('/chat',a,{text:'do not queue'})).data.error,'chat_unavailable');
@@ -223,9 +225,9 @@ test('a player who has not accepted the rules cannot open or send to chat', asyn
 test('blocks a room opponent and delivers a report without message or nickname content', async t => {
   const reports = [];
   const { base, call } = await setup(t, { blockedTerms, allowFreeform:true, reportChat: async report => reports.push(report) });
-  const host = (await call('/api/rooms', { method:'POST', body:{ name:'Host', chatPolicy:1 } })).data;
+  const host = (await call('/api/rooms', { method:'POST', body:{ name:'Host', chatPolicy:1,installationCredential:credential } })).data;
   const path = `/api/rooms/${host.code}`;
-  const guest = (await call(path+'/join', { method:'POST', body:{ name:'Guest', chatPolicy:1 } })).data;
+  const guest = (await call(path+'/join', { method:'POST', body:{ name:'Guest', chatPolicy:1,installationCredential:credential } })).data;
   const post = (suffix, token, body) => call(path+suffix, { method:'POST', token, body });
   const stream = await fetch(base+path+'/chat', { headers:{ Authorization:`Bearer ${host.token}` } });
   const reader = stream.body.getReader();
@@ -236,7 +238,7 @@ test('blocks a room opponent and delivers a report without message or nickname c
     assert.equal((await post('/report', guest.token, {category:'chat'})).status, 200);
     assert.equal((await post('/report', guest.token, {category:'chat'})).status, 200);
     assert.equal(reports.length, 1);
-    assert.deepEqual({ ...reports[0], id:undefined }, { id:undefined, room:host.code, category:'chat', reportedSeat:'O' });
+    assert.deepEqual({ ...reports[0], id:undefined }, { id:undefined, room:host.code, category:'chat', reportedSeat:'O', reportedInstallation:installationReference(credential) });
     const blocked = await post('/block', guest.token, {});
     assert.equal(blocked.data.chatClosed, true);
     assert.deepEqual(blocked.data.names, {O:'',X:''});
@@ -254,6 +256,70 @@ test('keeps free-form features off without explicit enablement and a report dest
     const host = await create();
     assert.equal(host.room.filterConfigured, true);
     assert.equal(host.room.chatEnabled, false);
-    assert.equal((await call('/api/rooms', {method:'POST',body:{name:'Guest',chatPolicy:1}})).status, 503);
+    assert.equal((await call('/api/rooms', {method:'POST',body:{name:'Guest',chatPolicy:1,installationCredential:credential}})).status, 503);
   }
+});
+
+
+test('report failures have a retry delay and a service-wide outbound limit without affecting rooms', async t => {
+  let time = 0;
+  let attempts = 0;
+  const { call, create, join } = await setup(t, {
+    blockedTerms, allowFreeform: true, now: () => time, rateLimit: 1000,
+    reportChat: async () => { attempts++; throw new Error('private upstream details'); },
+  });
+  const report = host => call(`/api/rooms/${host.code}/report`, {
+    method: 'POST', token: host.token, body: { category: 'chat' },
+  });
+  const hosts = [];
+  for (let i = 0; i < 11; i++) {
+    const host = await create();
+    await join(host.code);
+    hosts.push(host);
+  }
+  assert.deepEqual((await report(hosts[0])).data, { error: 'report_unavailable' });
+  const retry = await report(hosts[0]);
+  assert.equal(retry.status, 429);
+  assert.equal(retry.response.headers.get('retry-after'), '30');
+  for (const host of hosts.slice(1, 10)) await report(host);
+  assert.equal(attempts, 10);
+  assert.equal((await report(hosts[10])).response.headers.get('retry-after'), '60');
+  assert.equal((await call(`/api/rooms/${hosts[10].code}`, { token: hosts[10].token })).status, 200);
+  time = 60_000;
+  assert.equal((await report(hosts[10])).status, 503);
+  assert.equal(attempts, 11);
+});
+
+
+test('an active installation suspension blocks nicknames and chat across rooms while anonymous play remains available', async t => {
+  let remaining = 0;
+  let unavailable = false;
+  const { call, join, create } = await setup(t, {
+    blockedTerms, allowFreeform:true, reportChat:async () => {}, suspensions:{
+      remaining:async id => {
+        assert.equal(id, installationReference(credential));
+        if (unavailable) throw new Error('store unavailable');
+        return remaining;
+      },
+    },
+  });
+  const createWithChat = () => call('/api/rooms', { method:'POST', body:{
+    name:'Guest', chatPolicy:1, installationCredential:credential,
+  } });
+  const host = (await createWithChat()).data;
+  await join(host.code);
+  remaining = 90;
+  const denied = await createWithChat();
+  assert.equal(denied.status, 403);
+  assert.equal(denied.response.headers.get('retry-after'), '90');
+  const existing = await call(`/api/rooms/${host.code}/chat`, {
+    method:'POST', token:host.token, body:{text:'Hello'},
+  });
+  assert.equal(existing.data.error, 'chat_suspended');
+  await create();
+  remaining = 0;
+  assert.equal((await createWithChat()).status, 201);
+  unavailable = true;
+  assert.equal((await createWithChat()).status, 503);
+  await create();
 });
