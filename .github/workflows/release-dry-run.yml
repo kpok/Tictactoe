@@ -1,0 +1,81 @@
+name: Release configuration · Dry run
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  dry-run-render:
+    if: >-
+      github.repository == 'kpok/Tictactoe' &&
+      github.repository_id == '969630128' &&
+      github.repository_owner_id == '10676481' &&
+      github.actor_id == '10676481' &&
+      github.actor == 'kpok' &&
+      github.triggering_actor == 'kpok' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    concurrency:
+      group: trusted-threefold-dry-run-render
+      cancel-in-progress: false
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    environment: render-internal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Validate release settings without deployment
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          CHAT_REPORT_WEBHOOK_URL: ${{ secrets.CHAT_REPORT_WEBHOOK_URL }}
+          CHAT_REPORT_WEBHOOK_API_KEY: ${{ secrets.CHAT_REPORT_WEBHOOK_API_KEY }}
+          CHAT_SUSPENSIONS_REDIS_URL: ${{ secrets.CHAT_SUSPENSIONS_REDIS_URL }}
+          CHAT_SUSPENSIONS_REDIS_READ_TOKEN: ${{ secrets.CHAT_SUSPENSIONS_REDIS_READ_TOKEN }}
+          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          THREEFOLD_API_URL: ${{ vars.THREEFOLD_API_URL }}
+        run: node scripts/release-dry-run.js render
+  dry-run-android:
+    if: >-
+      github.repository == 'kpok/Tictactoe' &&
+      github.repository_id == '969630128' &&
+      github.repository_owner_id == '10676481' &&
+      github.actor_id == '10676481' &&
+      github.actor == 'kpok' &&
+      github.triggering_actor == 'kpok' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    concurrency:
+      group: trusted-threefold-dry-run-android
+      cancel-in-progress: false
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    environment: google-play-internal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate release settings without deployment
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ADMOB_APP_ID: ${{ vars.ADMOB_APP_ID }}
+          ADS_PRIVACY_URL: ${{ vars.ADS_PRIVACY_URL }}
+        run: node scripts/release-dry-run.js android

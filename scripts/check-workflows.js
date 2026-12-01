@@ -35,6 +35,7 @@ const workflowJobs={
   'ci-pipeline.yml':['android-build','android-emulator-e2e','build-and-unit-tests','playwright','release-upgrade'],
   'deploy.yml':['package'],
   'ios-build.yml':['ios-build'],
+  'release-dry-run.yml':['dry-run-android','dry-run-render'],
   'repo-diagnostics.yml':['actions-smoke','diagnostics','jekyll-smoke'],
   'google-play-internal.yml':['deploy-render','sign-and-publish','validate','verify']
 };
@@ -102,6 +103,24 @@ export function checkPolicy(workflows,pins){
           CHAT_SUSPENSIONS_REDIS_URL:"${{ inputs.enable_chat && secrets.CHAT_SUSPENSIONS_REDIS_URL || '' }}",
           CHAT_SUSPENSIONS_REDIS_READ_TOKEN:"${{ inputs.enable_chat && secrets.CHAT_SUSPENSIONS_REDIS_READ_TOKEN || '' }}",
           CHAT_REPORT_WEBHOOK_API_KEY:"${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_API_KEY || '' }}"});
+      }else if(file==='release-dry-run.yml'){
+        const render=name==='dry-run-render';
+        const expectedSecrets=render
+          ? ['RENDER_API_KEY','CHAT_REPORT_WEBHOOK_URL','CHAT_REPORT_WEBHOOK_API_KEY','CHAT_SUSPENSIONS_REDIS_URL','CHAT_SUSPENSIONS_REDIS_READ_TOKEN']
+          : ['ANDROID_UPLOAD_KEYSTORE_BASE64','ANDROID_KEYSTORE_PASSWORD','ANDROID_KEY_ALIAS','ANDROID_KEY_PASSWORD','GOOGLE_PLAY_SERVICE_ACCOUNT_JSON'];
+        const variables=render?['RENDER_SERVICE_ID','THREEFOLD_API_URL']:['ADMOB_APP_ID','ADS_PRIVACY_URL'];
+        assert.equal(job.environment,render?'render-internal':'google-play-internal');
+        assert.equal(job.env,undefined);
+        assert.deepEqual(job.steps.map(step=>step.uses?.split('@')[0]??step.run),[
+          'actions/checkout','actions/setup-node',...(render?[]:['actions/setup-java']),
+          `node scripts/release-dry-run.js ${render?'render':'android'}`
+        ]);
+        assert.doesNotMatch(JSON.stringify(job.steps.slice(0,-1)),/secrets[.\[]/);
+        const env=Object.fromEntries([
+          ...expectedSecrets.map(key=>[key,'${{ secrets.'+key+' }}']),
+          ...variables.map(key=>[key,'${{ vars.'+key+' }}'])
+        ]);
+        assert.deepEqual(job.steps.at(-1).env,env);
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);

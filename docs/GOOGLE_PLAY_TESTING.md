@@ -42,6 +42,12 @@ Przy ręcznym uruchomieniu z `deploy_render=true` job pobiera publiczne słownik
 
 Wykonaj A–F przy pierwszym wydaniu. W kroku D ustaw `deploy_render=true`, żeby przetestować Androida z serwerem z etapu 1. Dla pierwszego uploadu zachowaj `publish=false`. Po udanym ręcznym wydaniu możesz użyć G do automatyzacji kolejnych uploadów.
 
+### Próbne sprawdzenie konfiguracji
+
+W **Actions → Release configuration · Dry run** wybierz **Run workflow** z gałęzi `main`. Raport w logach pokazuje wyłącznie nazwy sprawdzeń i wynik PASS, FAIL lub SKIP. Workflow sprawdza odczyt docelowej usługi Render i wykonuje jedną operację TTL w Redisie. Lokalnie weryfikuje alias, oba hasła i dostęp do klucza Androida, a także format opcjonalnych ustawień reklam i JSON konta usługowego Google Play.
+
+Dry run sprawdza format ustawień Make. Potwierdzenie klucza Make i odbioru e-maila wymaga rzeczywistego zgłoszenia testowego. Uprawnienia Rendera do zapisu, dopasowanie klucza uploadowego do Play Console i uprawnienia konta usługowego do publikacji wymagają osobnej weryfikacji. Workflow nie tworzy wdrożeń ani paczek i nie publikuje w Google Play.
+
 ### Czat i pseudonimy przed wydaniem
 
 Tekst czatu i własne pseudonimy startują wyłączone. Gra online z kodem pokoju używa domyślnych nazw. Przed aktywacją czatu wykonaj poniższe kroki.
