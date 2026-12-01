@@ -48,9 +48,10 @@ async function jsonBody(req) {
 export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
   rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS,
   allowFreeform=process.env.CHAT_FREEFORM_ENABLED === 'true',
-  reportChat=createChatReporter(process.env.CHAT_REPORT_WEBHOOK_URL) }={}) {
+  reportChat=createChatReporter(process.env.CHAT_REPORT_WEBHOOK_URL, process.env.CHAT_REPORT_WEBHOOK_API_KEY) }={}) {
   const moderation=loadModeration(blockedTerms);
   const chatEnabled=Boolean(allowFreeform && moderation && reportChat);
+  const reportAttempts=[];
   const rooms=new Map(), buckets=new Map();
   const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
   function snapshot(room) {
@@ -211,8 +212,20 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         const existing = room.reportState.get(seat);
         if (existing?.sent) return send(res, 200, { ok:true });
         if (existing?.pending) fail(409, 'report_pending');
+        const time = now();
+        while (reportAttempts.length && time - reportAttempts[0] >= 60_000) reportAttempts.shift();
+        const retryMs = Math.max(
+          existing ? existing.lastAttempt + 30_000 - time : 0,
+          reportAttempts.length >= 10 ? reportAttempts[0] + 60_000 - time : 0,
+        );
+        if (retryMs > 0) {
+          res.setHeader('Retry-After', Math.ceil(retryMs / 1000));
+          fail(429, 'report_rate_limited');
+        }
+        reportAttempts.push(time);
         const report = existing ?? { id:randomBytes(12).toString('hex'), category:body.category };
         report.pending = true;
+        report.lastAttempt = time;
         room.reportState.set(seat, report);
         try {
           await reportChat({ id:report.id, category:report.category, room:room.code, reportedSeat:peer });

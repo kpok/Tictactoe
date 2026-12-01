@@ -431,8 +431,8 @@ async function chatSafetyAction(category) {
     if (session !== auth) return;
     if (category) $('chat-report-status').textContent = t('chatReported');
     else acceptRoom(result);
-  } catch {
-    if (session === auth) $('chat-report-status').textContent = t('chatSafetyFailed');
+  } catch (error) {
+    if (session === auth) $('chat-report-status').textContent = t(error.message === 'report_rate_limited' ? 'chatReportRateLimited' : 'chatSafetyFailed');
   } finally {
     if (session === auth) {
       chatSafetyBusy = false;
