@@ -3,14 +3,16 @@ import { createApp } from '../server/app.js';
 
 test('two players accept the rules, report abuse and keep playing after blocking chat', async ({ browser }) => {
   const reports = [];
+  const suspended = new Set();
   const blockedTerms = JSON.stringify({
     schemaVersion: 1, version: 'test', matching: { mode: 'exact', fuzzy: false },
     languages: { pl: ['żółtybot'] },
   });
-  const server = createApp({ blockedTerms, allowFreeform: true, suspensions: { remaining: async () => 0 }, reportChat: async report => reports.push(report) });
+  const server = createApp({ blockedTerms, allowFreeform: true, suspensions: { remaining: async id => suspended.has(id) ? 60 : 0 }, reportChat: async report => reports.push(report) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const host = await browser.newPage({ locale: 'pl-PL' });
+  const hostContext = await browser.newContext({ locale: 'pl-PL' });
+  const host = await hostContext.newPage();
   const guest = await browser.newPage({ locale: 'pl-PL' });
 
   try {
@@ -46,8 +48,20 @@ test('two players accept the rules, report abuse and keep playing after blocking
     await expect(host.locator('#chat-form')).toBeHidden();
     await host.locator('.cell').first().click();
     await expect(guest.locator('.cell').first().locator('svg')).toBeVisible();
+
+    suspended.add(reports[0].reportedInstallation);
+    const newRoom = await hostContext.newPage();
+    await newRoom.goto(origin);
+    await newRoom.locator('[data-mode=online]').click();
+    await newRoom.locator('#chat-accept').check();
+    await newRoom.locator('#create-room').click();
+    await expect(newRoom.locator('#online-error')).toContainText('czasowo zawieszony');
+    await newRoom.locator('#chat-accept').uncheck();
+    await newRoom.locator('#create-room').click();
+    await newRoom.waitForURL(/room=/);
+
   } finally {
-    await Promise.all([host.close(), guest.close()]);
+    await Promise.all([hostContext.close(), guest.close()]);
     await new Promise(resolve => server.close(resolve));
   }
 });
