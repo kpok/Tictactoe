@@ -7,7 +7,7 @@ test('two players accept the rules, report abuse and keep playing after blocking
     schemaVersion: 1, version: 'test', matching: { mode: 'exact', fuzzy: false },
     languages: { pl: ['żółtybot'] },
   });
-  const server = createApp({ blockedTerms, allowFreeform: true, reportChat: async report => reports.push(report) });
+  const server = createApp({ blockedTerms, allowFreeform: true, suspensions: { remaining: async () => 0 }, reportChat: async report => reports.push(report) });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const host = await browser.newPage({ locale: 'pl-PL' });
@@ -39,7 +39,7 @@ test('two players accept the rules, report abuse and keep playing after blocking
     await guest.locator('#chat-report-message').click();
     await expect(guest.locator('#chat-report-status')).toHaveText('Zgłoszenie wysłane.');
     expect(reports).toHaveLength(1);
-    expect(Object.keys(reports[0]).sort()).toEqual(['category', 'id', 'reportedSeat', 'room']);
+    expect(Object.keys(reports[0]).sort()).toEqual(['category', 'id', 'reportedInstallation', 'reportedSeat', 'room']);
 
     await guest.locator('#chat-block-player').click();
     await expect(host.locator('#chat-status')).toContainText('zablokowany');

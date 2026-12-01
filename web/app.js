@@ -266,7 +266,15 @@ async function connectChat(auth) {
     });
     clearTimeout(timeout);
     if (response.status === 429) applyRateLimit(response.headers.get('Retry-After'));
-    if (!response.ok || session !== auth || chatStream !== controller) return;
+    if (session !== auth || chatStream !== controller) return;
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      if (session === auth && chatStream === controller && error?.error === 'chat_suspended') {
+        chatMuted = true;
+        $('chat-status').textContent = t('chat_suspended');
+      }
+      return;
+    }
     chatConnected = true;
     renderChat();
     const reader = response.body.getReader();
@@ -369,6 +377,15 @@ function updateRoomStartStatus() {
   $('join-form').querySelector('button[type=submit]').disabled = active || limited;
 }
 
+function installationCredential() {
+  const key = 'threefold.chat-installation';
+  const existing = localStorage.getItem(key);
+  if (/^[a-f0-9]{64}$/.test(existing ?? '')) return existing;
+  const credential = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem(key, credential);
+  return credential;
+}
+
 async function enterRoom(joinCode){
   if(!onlineAvailable)return;
   if(busy||rateLimitDelay())return;busy=true;$('online-error').textContent='';$('create-room').disabled=true;clearTimeout(pollTimer);const expected=++generation;
@@ -382,7 +399,13 @@ async function enterRoom(joinCode){
   try{
     const accepted = $('chat-accept').checked;
     const name = accepted ? $('room-name').value.trim() : '';
-    const body = accepted ? { chatPolicy: CHAT_POLICY_VERSION, ...(name ? { name } : {}) } : {};
+    let body = {};
+    if (accepted) {
+      let credential;
+      try { credential = installationCredential(); }
+      catch { throw new Error('installation_required'); }
+      body = { chatPolicy: CHAT_POLICY_VERSION, installationCredential: credential, ...(name ? { name } : {}) };
+    }
     const data=await api(joinCode?`/${joinCode}/join`:'',body,null,{timeoutMs:75_000});if(expected!==generation)return;
     resetChat();
     session={code:data.code,token:data.token,seat:data.seat};saveSession();room=null;counted=false;scores.online={O:0,X:0};onlineHealthy=true;acceptRoom(data.room);$('online-dialog').close();
@@ -476,7 +499,8 @@ $('chat-form').addEventListener('submit',async event=>{
     if (input.value.trim() === text) input.value = '';
   } catch (error) {
     if (session === auth && !chatMuted) $('chat-status').textContent = t(
-      error.message === 'chat_blocked' ? 'chat_blocked' :
+      error.message === 'chat_suspended' ? 'chat_suspended' :
+        error.message === 'chat_blocked' ? 'chat_blocked' :
         error.message === 'chat_slow_down' ? 'chatSlowDown' :
         error.message === 'rate_limited' ? 'roomRateLimited' : 'chatUnavailable');
   } finally {

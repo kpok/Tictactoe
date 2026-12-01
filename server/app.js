@@ -1,3 +1,4 @@
+import { createSuspensionStore, installationReference, validInstallationId } from './chat-suspensions.js';
 import http from 'node:http';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -48,9 +49,10 @@ async function jsonBody(req) {
 export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
   rateLimit=180, rateWindowMs=60_000, webRoot=WEB_ROOT, blockedTerms=process.env.CHAT_BLOCKED_TERMS,
   allowFreeform=process.env.CHAT_FREEFORM_ENABLED === 'true',
+  suspensions=createSuspensionStore(process.env.CHAT_SUSPENSIONS_REDIS_URL, process.env.CHAT_SUSPENSIONS_REDIS_READ_TOKEN),
   reportChat=createChatReporter(process.env.CHAT_REPORT_WEBHOOK_URL, process.env.CHAT_REPORT_WEBHOOK_API_KEY) }={}) {
   const moderation=loadModeration(blockedTerms);
-  const chatEnabled=Boolean(allowFreeform && moderation && reportChat);
+  const chatEnabled=Boolean(allowFreeform && moderation && reportChat && suspensions);
   const reportAttempts=[];
   const rooms=new Map(), buckets=new Map();
   const expiresAt = room => Math.min(room.updatedAt + roomTtlMs, room.createdAt + 24*60*60*1000);
@@ -65,8 +67,26 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
     for (const stream of room.streams.values()) stream.end();
     room.streams.clear();
   }
+  async function checkSuspension(id, res) {
+    let seconds;
+    try { seconds = await suspensions.remaining(id); }
+    catch { fail(503, 'moderation_unavailable'); }
+    if (seconds > 0) {
+      res.setHeader('Retry-After', seconds);
+      fail(403, 'chat_suspended');
+    }
+  }
+
+  async function acceptInstallation(body, res) {
+    if (body.chatPolicy !== CHAT_POLICY_VERSION || !chatEnabled) return null;
+    if (!validInstallationId(body.installationCredential)) fail(400, 'installation_required');
+    const id = installationReference(body.installationCredential);
+    await checkSuspension(id, res);
+    return id;
+  }
+
   function readName(body) {
-    if (Object.keys(body).some(key => key !== 'name' && key !== 'chatPolicy')) fail(400, 'invalid_body');
+    if (Object.keys(body).some(key => key !== 'name' && key !== 'chatPolicy' && key !== 'installationCredential')) fail(400, 'invalid_body');
     if (!Object.hasOwn(body, 'name')) return '';
     if (typeof body.name !== 'string' || body.name.length > 24 || /[\p{C}]/u.test(body.name)) {
       fail(400, 'invalid_body');
@@ -153,10 +173,11 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
       if(url.pathname==='/api/rooms' && req.method==='POST') {
         const body=await jsonBody(req);
         const name=readName(body);
+        const installation=await acceptInstallation(body, res);
         if(rooms.size>=maxRooms) fail(503,'rooms_full');
         let roomCode;do {roomCode=code();}while(rooms.has(roomCode));
         const room={code:roomCode,tokens:{O:token(),X:null},names:{O:name,X:''},opponentLeft:false,
-          chatClosed:false, reportState:new Map(), chatAccepted:{O:body.chatPolicy === CHAT_POLICY_VERSION,X:false},streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
+          chatClosed:false, installations:{O:installation,X:null}, reportState:new Map(), chatAccepted:{O:!!installation,X:false},streams:new Map(),lastChat:new Map(),game:newGame(),revision:0,
           rematch:{O:false,X:false},receipts:new Map(),createdAt:now(),updatedAt:now()};
         rooms.set(roomCode,room);
         return send(res,201,{code:roomCode,token:room.tokens.O,seat:'O',room:snapshot(room)});
@@ -171,9 +192,11 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
       const room=rooms.get(roomCode);if(!room) fail(404,'room_not_found');
       if(action==='join' && req.method==='POST') {
         const name=readName(body);
-        if(room.opponentLeft) fail(404,'room_not_found');
+        const installation=await acceptInstallation(body, res);
+        expire();
+        if(rooms.get(roomCode)!==room || room.opponentLeft) fail(404,'room_not_found');
         if(room.tokens.X) fail(409,'room_full');
-        room.tokens.X=token();room.names.X=name;room.chatAccepted.X=body.chatPolicy === CHAT_POLICY_VERSION;room.updatedAt=now();room.revision++;
+        room.tokens.X=token();room.names.X=name;room.chatAccepted.X=!!installation;room.installations.X=installation;room.updatedAt=now();room.revision++;
         return send(res,200,{code:roomCode,token:room.tokens.X,seat:'X',room:snapshot(room)});
       }
       const bearer=req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
@@ -228,7 +251,7 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         report.lastAttempt = time;
         room.reportState.set(seat, report);
         try {
-          await reportChat({ id:report.id, category:report.category, room:room.code, reportedSeat:peer });
+          await reportChat({ id:report.id, category:report.category, room:room.code, reportedSeat:peer, ...(room.installations[peer] ? { reportedInstallation:room.installations[peer] } : {}) });
           report.sent = true;
         } catch {
           fail(503, 'report_unavailable');
@@ -243,6 +266,9 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         if(room.chatClosed) fail(403,'player_blocked');
         if(!room.chatAccepted[seat]) fail(403,'chat_terms_required');
         if(req.method==='GET'){
+          await checkSuspension(room.installations[seat], res);
+          expire();
+          if(rooms.get(roomCode)!==room || room.tokens[seat]!==bearer || room.opponentLeft || room.chatClosed) fail(409,'chat_unavailable');
           const previous=room.streams.get(seat);
           room.streams.set(seat,res);
           previous?.end();
@@ -257,6 +283,9 @@ export function createApp({ roomTtlMs=15*60*1000, maxRooms=1000, now=Date.now,
         if(req.method!=='POST') fail(405,'method_not_allowed');
         if(Object.keys(body).length!==1 || typeof body.text!=='string' ||
             !body.text.trim() || body.text.length>240 || /[\p{C}]/u.test(body.text)) fail(400,'invalid_body');
+        await checkSuspension(room.installations[seat], res);
+        expire();
+        if(rooms.get(roomCode)!==room || room.tokens[seat]!==bearer || room.opponentLeft || room.chatClosed) fail(409,'chat_unavailable');
         const time=now();
         if(time-(room.lastChat.get(seat)??-Infinity)<1500) fail(409,'chat_slow_down');
         if(moderation.blocks(body.text)) fail(422,'chat_blocked');
