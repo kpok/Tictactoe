@@ -96,7 +96,10 @@ export function checkPolicy(workflows,pins){
         const steps=job.steps.filter(step=>JSON.stringify(step).includes('secrets.'));
         assert.equal(steps.length,1);
         assert.equal(steps[0].run,'node scripts/deploy-render.js');
-        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}'});
+        assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}',
+          CHAT_FREEFORM_ENABLED:'${{ inputs.enable_chat }}',
+          CHAT_REPORT_WEBHOOK_URL:"${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_URL || '' }}",
+          CHAT_REPORT_WEBHOOK_API_KEY:"${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_API_KEY || '' }}"});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
         if(step.run)assert.doesNotMatch(step.run,/\$\{\{/,`${label}: pass inputs via quoted environment variables`);
@@ -116,6 +119,7 @@ export function checkPolicy(workflows,pins){
   const play=workflows['google-play-internal.yml'];
   assert.equal(play.on.workflow_dispatch.inputs.publish.default,false,'Publishing must be opt-in');
   assert.equal(play.on.workflow_dispatch.inputs.deploy_render.default,false,'Render deployment must be opt-in');
+  assert.equal(play.on.workflow_dispatch.inputs.enable_chat.default,false,'Chat activation must be opt-in');
   const upload=play.jobs['sign-and-publish'].steps.find(s=>s.uses?.startsWith('r0adkll/upload-google-play@'));
   assert.equal(upload?.if,'inputs.publish');assert.equal(upload?.with?.tracks,'internal');
   const adEnv={ADMOB_APP_ID: "${{ vars.ADMOB_APP_ID || 'ca-app-pub-3940256099942544~3347511713' }}",ADS_PRIVACY_URL:'${{ vars.ADS_PRIVACY_URL }}'};

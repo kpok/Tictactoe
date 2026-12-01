@@ -1,6 +1,7 @@
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { isReportApiKey, parseReportDestination } from '../server/chat-reports.js';
 import { loadPublicModeration } from './public-moderation.js';
 
 class DeployError extends Error {}
@@ -15,6 +16,15 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
   const base = new URL(url ?? 'invalid:');
   if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
     throw new DeployError('THREEFOLD_API_URL must be an HTTPS origin');
+  }
+
+  const enableChat = env.CHAT_FREEFORM_ENABLED === 'true';
+  const chatSettings = {};
+  if (enableChat) {
+    if (!parseReportDestination(env.CHAT_REPORT_WEBHOOK_URL)) throw new DeployError('Missing or invalid CHAT_REPORT_WEBHOOK_URL');
+    if (!isReportApiKey(env.CHAT_REPORT_WEBHOOK_API_KEY)) throw new DeployError('Missing or invalid CHAT_REPORT_WEBHOOK_API_KEY');
+    chatSettings.CHAT_REPORT_WEBHOOK_URL = env.CHAT_REPORT_WEBHOOK_URL;
+    chatSettings.CHAT_REPORT_WEBHOOK_API_KEY = env.CHAT_REPORT_WEBHOOK_API_KEY;
   }
 
   async function render(path, { method = 'GET', body } = {}) {
@@ -45,10 +55,13 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
     throw new DeployError(error.message);
   }
 
-  try {
-    await render('/env-vars/CHAT_BLOCKED_TERMS', { method: 'PUT', body: { value: dictionary.config } });
-  } catch {
-    throw new DeployError('Render did not confirm saving CHAT_BLOCKED_TERMS. Verify its state before retrying.');
+  const settings = { CHAT_BLOCKED_TERMS: dictionary.config, ...chatSettings, CHAT_FREEFORM_ENABLED: String(enableChat) };
+  for (const [name, value] of Object.entries(settings)) {
+    try {
+      await render(`/env-vars/${name}`, { method: 'PUT', body: { value } });
+    } catch {
+      throw new DeployError(`Render did not confirm saving ${name}. Earlier settings may have been saved. Verify state before retrying.`);
+    }
   }
 
   let deployId;
@@ -66,7 +79,7 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
         if (release.commit?.id !== sha) throw new DeployError('Render did not confirm the requested commit');
         const health = await request(new URL('/health', base), { redirect: 'error', signal: AbortSignal.timeout(75_000) });
         if (!health.ok || (await health.json()).ok !== true) throw new DeployError('Render health check failed');
-        await verifyModeration(base, request);
+        await verifyModeration(base, request, enableChat);
         return { id, revisions: dictionary.revisions, count: dictionary.count };
       }
       if (!pending.has(release.status)) throw new DeployError('Render deployment failed or returned an unknown status');
@@ -75,11 +88,11 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
     throw new DeployError('Timed out waiting for Render deployment');
   } catch (error) {
     const reason = error instanceof DeployError ? error.message : 'Deployment verification request failed.';
-    throw new DeployError(`${reason} CHAT_BLOCKED_TERMS was saved. Check ${deployId ?? 'the service deployment history'} before retrying.`);
+    throw new DeployError(`${reason} Render settings were saved. Check ${deployId ?? 'the service deployment history'} before retrying.`);
   }
 }
 
-async function verifyModeration(base, request) {
+async function verifyModeration(base, request, enableChat) {
   const post = (path, headers = {}) => request(new URL(path, base), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -93,7 +106,7 @@ async function verifyModeration(base, request) {
     const { code, token, room } = await response.json();
     if (!/^[A-Z2-9]{6}$/.test(code ?? '') || !/^[a-f0-9]{64}$/.test(token ?? '')) throw new Error();
     const cleanup = await post(`/api/rooms/${code}/leave`, { Authorization: `Bearer ${token}` });
-    if (!cleanup.ok || room?.filterConfigured !== true) throw new Error();
+    if (!cleanup.ok || room?.filterConfigured !== true || room.chatEnabled !== enableChat) throw new Error();
     await cleanup.body?.cancel();
   } catch {
     throw new DeployError('Moderation smoke check failed');

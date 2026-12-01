@@ -11,6 +11,10 @@ on:
         description: Deploy the verified commit to Render before signing
         type: boolean
         default: false
+      enable_chat:
+        description: Enable chat and authenticated email reports on the Render service
+        type: boolean
+        default: false
       publish:
         description: Upload to Google Play Internal Testing (false builds a signed AAB for first manual upload)
         type: boolean
@@ -64,7 +68,11 @@ jobs:
         env:
           API_URL: ${{ inputs.deploy_render && vars.THREEFOLD_API_URL || '' }}
           DEPLOY_RENDER: ${{ inputs.deploy_render }}
+          ENABLE_CHAT: ${{ inputs.enable_chat }}
         run: |
+          if [ "$ENABLE_CHAT" = true ] && [ "$DEPLOY_RENDER" != true ]; then
+            echo "::error::enable_chat requires deploy_render"; exit 1
+          fi
           if [ "$DEPLOY_RENDER" = true ]; then
             node --input-type=module -e '
               const url = new URL(process.env.API_URL);
@@ -127,6 +135,9 @@ jobs:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
           THREEFOLD_API_URL: ${{ needs.validate.outputs.mobile_api_url }}
+          CHAT_FREEFORM_ENABLED: ${{ inputs.enable_chat }}
+          CHAT_REPORT_WEBHOOK_URL: ${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_URL || '' }}
+          CHAT_REPORT_WEBHOOK_API_KEY: ${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_API_KEY || '' }}
         run: node scripts/deploy-render.js
 
   sign-and-publish:
