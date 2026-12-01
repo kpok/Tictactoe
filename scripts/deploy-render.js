@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { createSuspensionStore } from '../server/chat-suspensions.js';
+import { CHAT_POLICY_VERSION } from '../web/chat-policy.js';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -23,6 +26,11 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
   if (enableChat) {
     if (!parseReportDestination(env.CHAT_REPORT_WEBHOOK_URL)) throw new DeployError('Missing or invalid CHAT_REPORT_WEBHOOK_URL');
     if (!isReportApiKey(env.CHAT_REPORT_WEBHOOK_API_KEY)) throw new DeployError('Missing or invalid CHAT_REPORT_WEBHOOK_API_KEY');
+    if (!createSuspensionStore(env.CHAT_SUSPENSIONS_REDIS_URL, env.CHAT_SUSPENSIONS_REDIS_READ_TOKEN)) {
+      throw new DeployError('Missing or invalid read-only chat suspension store settings');
+    }
+    chatSettings.CHAT_SUSPENSIONS_REDIS_URL = env.CHAT_SUSPENSIONS_REDIS_URL;
+    chatSettings.CHAT_SUSPENSIONS_REDIS_READ_TOKEN = env.CHAT_SUSPENSIONS_REDIS_READ_TOKEN;
     chatSettings.CHAT_REPORT_WEBHOOK_URL = env.CHAT_REPORT_WEBHOOK_URL;
     chatSettings.CHAT_REPORT_WEBHOOK_API_KEY = env.CHAT_REPORT_WEBHOOK_API_KEY;
   }
@@ -93,20 +101,22 @@ export async function deployRender(env, { request = fetch, wait = sleep, attempt
 }
 
 async function verifyModeration(base, request, enableChat) {
-  const post = (path, headers = {}) => request(new URL(path, base), {
+  const post = (path, headers = {}, body = {}) => request(new URL(path, base), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
-    body: '{}',
+    body: JSON.stringify(body),
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   });
   try {
-    const response = await post('/api/rooms');
+    const response = await post('/api/rooms', {}, enableChat ? {
+      chatPolicy: CHAT_POLICY_VERSION, installationCredential: randomBytes(32).toString('hex'),
+    } : {});
     if (response.status !== 201) throw new Error();
     const { code, token, room } = await response.json();
     if (!/^[A-Z2-9]{6}$/.test(code ?? '') || !/^[a-f0-9]{64}$/.test(token ?? '')) throw new Error();
     const cleanup = await post(`/api/rooms/${code}/leave`, { Authorization: `Bearer ${token}` });
-    if (!cleanup.ok || room?.filterConfigured !== true || room.chatEnabled !== enableChat) throw new Error();
+    if (!cleanup.ok || room?.filterConfigured !== true || room.chatEnabled !== enableChat || (enableChat && room.chatAccepted?.O !== true)) throw new Error();
     await cleanup.body?.cancel();
   } catch {
     throw new DeployError('Moderation smoke check failed');

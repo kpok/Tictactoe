@@ -21,7 +21,7 @@ function scenario({ configBody = configBodyDefault, malformedArray = false, conf
     }
     if (String(url).includes('/env-vars/')) return new Response(configBody, { status: saveStatus });
     if (String(url).endsWith('/api/rooms')) return Response.json({
-      code: 'ABC234', token: 'b'.repeat(64), room: { filterConfigured, chatEnabled },
+      code: 'ABC234', token: 'b'.repeat(64), room: { filterConfigured, chatEnabled, chatAccepted: { O:chatEnabled } },
     }, { status: 201 });
     if (String(url).endsWith('/leave')) return Response.json({ ok: true });
     if (String(url).endsWith('/health')) body = { ok: healthy };
@@ -105,8 +105,15 @@ test('chat credentials are required only for activation and are sent exclusively
   await assert.rejects(deployRender(enabled, options), /Missing or invalid CHAT_REPORT_WEBHOOK_URL/);
   await assert.rejects(deployRender({ ...enabled, CHAT_REPORT_WEBHOOK_URL: secretUrl }, options), /Missing or invalid CHAT_REPORT_WEBHOOK_API_KEY/);
   assert.equal(calls.length, 0);
-  await deployRender({ ...enabled, CHAT_REPORT_WEBHOOK_URL: secretUrl, CHAT_REPORT_WEBHOOK_API_KEY: secretKey }, options);
-  for (const [secret, setting] of [[secretUrl, 'CHAT_REPORT_WEBHOOK_URL'], [secretKey, 'CHAT_REPORT_WEBHOOK_API_KEY']]) {
+  const credentials = { ...enabled, CHAT_REPORT_WEBHOOK_URL: secretUrl, CHAT_REPORT_WEBHOOK_API_KEY: secretKey };
+  await assert.rejects(deployRender(credentials, options), /read-only chat suspension store/);
+  assert.equal(calls.length, 0);
+  const redisUrl = 'https://redis.example';
+  const readToken = 'test-redis-read-token';
+  await deployRender({ ...credentials, CHAT_SUSPENSIONS_REDIS_URL: redisUrl, CHAT_SUSPENSIONS_REDIS_READ_TOKEN: readToken }, options);
+  const smoke = calls.find(call => call.url.endsWith('/api/rooms'));
+  assert.match(JSON.parse(smoke.options.body).installationCredential, /^[a-f0-9]{64}$/);
+  for (const [secret, setting] of [[secretUrl, 'CHAT_REPORT_WEBHOOK_URL'], [secretKey, 'CHAT_REPORT_WEBHOOK_API_KEY'], [redisUrl, 'CHAT_SUSPENSIONS_REDIS_URL'], [readToken, 'CHAT_SUSPENSIONS_REDIS_READ_TOKEN']]) {
     const destinations = calls.filter(call => call.options.body?.includes(secret));
     assert.deepEqual(destinations.map(call => call.url), [`https://api.render.com/v1/services/srv-test/env-vars/${setting}`]);
   }

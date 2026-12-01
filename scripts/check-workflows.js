@@ -99,6 +99,8 @@ export function checkPolicy(workflows,pins){
         assert.deepEqual(steps[0].env,{RENDER_API_KEY:'${{ secrets.RENDER_API_KEY }}',RENDER_SERVICE_ID:'${{ vars.RENDER_SERVICE_ID }}',THREEFOLD_API_URL:'${{ needs.validate.outputs.mobile_api_url }}',
           CHAT_FREEFORM_ENABLED:'${{ inputs.enable_chat }}',
           CHAT_REPORT_WEBHOOK_URL:"${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_URL || '' }}",
+          CHAT_SUSPENSIONS_REDIS_URL:"${{ inputs.enable_chat && secrets.CHAT_SUSPENSIONS_REDIS_URL || '' }}",
+          CHAT_SUSPENSIONS_REDIS_READ_TOKEN:"${{ inputs.enable_chat && secrets.CHAT_SUSPENSIONS_REDIS_READ_TOKEN || '' }}",
           CHAT_REPORT_WEBHOOK_API_KEY:"${{ inputs.enable_chat && secrets.CHAT_REPORT_WEBHOOK_API_KEY || '' }}"});
       }else assert.doesNotMatch(JSON.stringify(job),/secrets[.\[]/,`${label}: credentials outside signing job`);
       for(const step of job.steps){
