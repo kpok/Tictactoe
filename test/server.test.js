@@ -257,3 +257,33 @@ test('keeps free-form features off without explicit enablement and a report dest
     assert.equal((await call('/api/rooms', {method:'POST',body:{name:'Guest',chatPolicy:1}})).status, 503);
   }
 });
+
+
+test('report failures have a retry delay and a service-wide outbound limit without affecting rooms', async t => {
+  let time = 0;
+  let attempts = 0;
+  const { call, create, join } = await setup(t, {
+    blockedTerms, allowFreeform: true, now: () => time, rateLimit: 1000,
+    reportChat: async () => { attempts++; throw new Error('private upstream details'); },
+  });
+  const report = host => call(`/api/rooms/${host.code}/report`, {
+    method: 'POST', token: host.token, body: { category: 'chat' },
+  });
+  const hosts = [];
+  for (let i = 0; i < 11; i++) {
+    const host = await create();
+    await join(host.code);
+    hosts.push(host);
+  }
+  assert.deepEqual((await report(hosts[0])).data, { error: 'report_unavailable' });
+  const retry = await report(hosts[0]);
+  assert.equal(retry.status, 429);
+  assert.equal(retry.response.headers.get('retry-after'), '30');
+  for (const host of hosts.slice(1, 10)) await report(host);
+  assert.equal(attempts, 10);
+  assert.equal((await report(hosts[10])).response.headers.get('retry-after'), '60');
+  assert.equal((await call(`/api/rooms/${hosts[10].code}`, { token: hosts[10].token })).status, 200);
+  time = 60_000;
+  assert.equal((await report(hosts[10])).status, 503);
+  assert.equal(attempts, 11);
+});

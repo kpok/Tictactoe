@@ -215,11 +215,14 @@ async function api(path,body,auth=session,{timeoutMs=7000}={}){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
   try{
     const response=await fetch(roomApiUrl(path),{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(auth?{Authorization:`Bearer ${auth.token}`}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',signal:controller.signal});
+    let data;
+    try { data = await response.json(); } catch { data = null; }
     if (response.status === 429) {
+      if (data?.error === 'report_rate_limited') throw new Error('report_rate_limited');
       applyRateLimit(response.headers.get('Retry-After'));
       throw new Error('rate_limited');
     }
-    let data;try{data=await response.json();}catch{throw new Error('serviceUnavailable');}
+    if (!data) throw new Error('serviceUnavailable');
     if(!response.ok)throw new Error(data.error||'networkError');return data;
   }finally{clearTimeout(timeout);}
 }
